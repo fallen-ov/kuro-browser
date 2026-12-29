@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Загрузки Kuro</title>
+  <style>
+    :root {
+      --bg: rgba(13, 13, 18, 0.96);
+      --card: rgba(255, 255, 255, 0.048);
+      --card-hover: rgba(255, 255, 255, 0.088);
+      --border: rgba(255, 255, 255, 0.16);
+      --border-soft: rgba(255, 255, 255, 0.09);
+      --ink: #F5F5F7;
+      --ink-sec: rgba(245, 245, 247, 0.68);
+      --ink-muted: rgba(245, 245, 247, 0.44);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      color: var(--ink);
+      font-family: 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    .popup-wrap {
+      width: 100%;
+      height: 100%;
+      padding: 6px 10px 14px 10px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .popup-shell {
+      width: 100%;
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
+      overflow: hidden;
+      transform-origin: top right;
+      opacity: 0;
+      transform: translate3d(0, -10px, 0) scale(0.96);
+      will-change: transform, opacity;
+      transition: opacity 0.2s var(--ease), transform 0.26s var(--ease);
+    }
+
+    .popup-shell.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .popup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+
+    .popup-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .popup-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ghost-pill {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink-sec);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.14s var(--ease);
+    }
+
+    .ghost-pill:hover { background: rgba(255, 255, 255, 0.12); color: var(--ink); }
+    .ghost-pill:active, .close-btn:active, .mini-btn:active { transform: scale(0.94); }
+
+    .close-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.14s var(--ease);
+    }
+
+    .close-btn:hover { background: rgba(255, 255, 255, 0.12); color: var(--ink); }
+
+    .popup-list {
+      flex: 1;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    }
+
+    .empty-state {
+      padding: 36px 16px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    .dl-item {
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      border-radius: 15px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
+    }
+
+    .dl-item:hover {
+      background: var(--card-hover);
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .dl-item.threat {
+      background: rgba(245, 245, 247, 0.09);
+      border-color: rgba(245, 245, 247, 0.36);
+    }
+
+    .dl-top {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .dl-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+
+    .dl-name-col {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .dl-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dl-sub {
+      font-size: 11px;
+      color: var(--ink-sec);
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dl-badge {
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--ink);
+    }
+
+    .dl-badge.danger {
+      background: #F5F5F7;
+      color: #050507;
+      border-color: #F5F5F7;
+    }
+
+    .dl-track {
+      position: relative;
+      width: 100%;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .dl-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 9999px;
+      background: #F5F5F7;
+      transform-origin: left center;
+      transform: scaleX(0);
+      will-change: transform;
+      transition: transform 0.14s linear;
+    }
+
+    .dl-fill.indeterminate {
+      position: absolute;
+      inset: 0;
+      width: 42% !important;
+      transform: none;
+      transition: none;
+      animation: kuroSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    @keyframes kuroSlide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(340%); }
+    }
+
+    .dl-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .dl-btns {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .mini-btn {
+      height: 25px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.14s ease, transform 0.14s var(--ease);
+    }
+
+    .mini-btn:hover { background: rgba(255, 255, 255, 0.15); }
+
+    .mini-btn.primary {
+      background: #F5F5F7;
+      color: #050507;
+      border-color: #F5F5F7;
+      font-weight: 600;
+    }
+
+    .mini-btn.primary:hover { background: #FFFFFF; }
+
+    .dl-eta {
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="popup-wrap">
+    <div class="popup-shell" id="popupShell">
+      <div class="popup-header">
+        <div class="popup-title-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span>Загрузки</span>
+        </div>
+        <div class="popup-header-actions">
+          <button class="ghost-pill" id="btnAllDownloads" type="button">Все загрузки</button>
+          <button class="close-btn" id="btnClosePopup" type="button" title="Скрыть (Esc)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="popup-list" id="popupList"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      let downloads = [];
+      let closeTimer = null;
+
+      function invoke(cmd, args = {}) {
+        if (!window.__TAURI__ || !window.__TAURI__.core) return Promise.resolve(null);
+        return window.__TAURI__.core.invoke(cmd, args).catch((e) => {
+          console.warn('popup invoke error:', cmd, e);
+          return null;
+        });
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatBytes(bytes) {
+        const b = Number(bytes) || 0;
+        if (b <= 0) return '0 Б';
+        if (b < 1024) return `${b} Б`;
+        if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} КБ`;
+        if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} МБ`;
+        return `${(b / (1024 * 1024 * 1024)).toFixed(2)} ГБ`;
+      }
+
+      function formatSpeed(bps) {
+        const v = Number(bps) || 0;
+        if (v <= 0) return '';
+        if (v < 1024) return `${Math.round(v)} Б/с`;
+        if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} КБ/с`;
+        if (v < 1024 * 1024 * 1024) return `${(v / (1024 * 1024)).toFixed(1)} МБ/с`;
+        return `${(v / (1024 * 1024 * 1024)).toFixed(2)} ГБ/с`;
+      }
+
+      function formatEta(secs) {
+        if (secs === null || secs === undefined || Number(secs) < 0) return 'расчёт времени...';
+        const s = Math.max(0, Math.round(Number(secs)));
+        if (s === 0) return 'меньше секунды';
+        if (s < 60) return `осталось ~${s} сек`;
+        if (s < 3600) {
+          const m = Math.floor(s / 60);
+          const rem = s % 60;
+          return rem > 0 ? `осталось ~${m} мин ${rem} сек` : `осталось ~${m} мин`;
+        }
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return `осталось ~${h} ч ${m} мин`;
+      }
+
+      function fileExtBadge(filename) {
+        const parts = String(filename || '').split('.');
+        if (parts.length < 2) return 'ФАЙЛ';
+        return parts.pop().toUpperCase().slice(0, 4);
+      }
+
+      function closeSmooth() {
+        clearTimeout(closeTimer);
+        document.getElementById('popupShell').classList.remove('visible');
+        closeTimer = setTimeout(() => invoke('hide_downloads_popup'), 160);
+      }
+
+      function updateItemInPlace(dl) {
+        const el = document.querySelector(`#popupList .dl-item[data-dl-id="${dl.id}"]`);
+        if (!el || el.dataset.dlState !== dl.state || dl.state !== 'in_progress') return false;
+        const hasTotal = dl.total_bytes > 0;
+        const ratio = hasTotal ? Math.max(0, Math.min(1, dl.received_bytes / dl.total_bytes)) : null;
+        const pct = ratio !== null ? Math.round(ratio * 100) : null;
+
+        const subEl = el.querySelector('.dl-sub');
+        const badgeEl = el.querySelector('.dl-badge');
+        const fillEl = el.querySelector('.dl-fill');
+        const etaEl = el.querySelector('.dl-eta');
+
+        if (subEl) {
+          subEl.textContent = hasTotal
+            ? `${formatBytes(dl.received_bytes)} из ${formatBytes(dl.total_bytes)}`
+            : `${formatBytes(dl.received_bytes)} (размер неизвестен)`;
+        }
+        if (badgeEl) badgeEl.textContent = pct !== null ? `${pct}%` : '···';
+        if (fillEl) {
+          if (ratio !== null) {
+            fillEl.className = 'dl-fill';
+            fillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+          } else {
+            fillEl.className = 'dl-fill indeterminate';
+            fillEl.style.transform = '';
+          }
+        }
+        if (etaEl) {
+          const spd = formatSpeed(dl.speed_bps);
+          const eta = hasTotal ? formatEta(dl.eta_secs) : '';
+          etaEl.textContent = [spd, eta].filter(Boolean).join(' · ') || 'запуск загрузки...';
+        }
+        return true;
+      }
+
+      function render() {
+        const list = document.getElementById('popupList');
+        list.innerHTML = '';
+
+        const recent = downloads.slice(0, 8);
+        if (!recent.length) {
+          list.innerHTML = '<div class="empty-state">Загрузок пока нет.<br/>Скачанные файлы появятся здесь мгновенно.</div>';
+          return;
+        }
+
+        recent.forEach(dl => {
+          const isThreat = dl.vt_status === 'danger' || dl.vt_status === 'suspicious' || dl.vt_malicious > 0;
+          const hasTotal = dl.total_bytes > 0;
+          const ratio = hasTotal ? Math.max(0, Math.min(1, dl.received_bytes / dl.total_bytes)) : null;
+          const pct = ratio !== null ? Math.round(ratio * 100) : null;
+
+          const item = document.createElement('div');
+          item.className = 'dl-item' + (isThreat ? ' threat' : '');
+          item.dataset.dlId = String(dl.id);
+          item.dataset.dlState = dl.state;
+
+          const top = document.createElement('div');
+          top.className = 'dl-top';
+
+          let subText = '';
+          let badgeText = '';
+          let badgeCls = 'dl-badge';
+
+          if (dl.state === 'in_progress') {
+            subText = hasTotal
+              ? `${formatBytes(dl.received_bytes)} из ${formatBytes(dl.total_bytes)}`
+              : `${formatBytes(dl.received_bytes)} (размер неизвестен)`;
+            badgeText = pct !== null ? `${pct}%` : '···';
+          } else if (dl.state === 'completed') {
+            const sz = formatBytes(dl.total_bytes || dl.received_bytes);
+            if (isThreat) {
+              const det = (Number(dl.vt_malicious) || 0) + (Number(dl.vt_suspicious) || 0);
+              subText = `${sz} · Возможная угроза (${det}/${dl.vt_total || '?'}) · файл сохранён`;
+              badgeText = '⚠ Возможная угроза';
+              badgeCls = 'dl-badge danger';
+            } else if (dl.vt_status === 'scanning') {
+              subText = `${sz} · проверка SHA-256...`;
+              badgeText = '✓ Скачано';
+            } else if (dl.vt_status === 'clean') {
+              subText = `${sz} · Чисто (0/${dl.vt_total})`;
+              badgeText = '✓ Скачано';
+            } else {
+              subText = `${sz} · Готово к запуску`;
+              badgeText = '✓ Скачано';
+            }
+          } else {
+            subText = hasTotal
+              ? `Прервано (${formatBytes(dl.received_bytes)} из ${formatBytes(dl.total_bytes)})`
+              : 'Загрузка отменена';
+            badgeText = 'Отменено';
+          }
+
+          top.innerHTML = `
+            <span class="dl-icon">${escapeHtml(fileExtBadge(dl.filename))}</span>
+            <div class="dl-name-col">
+              <div class="dl-name" title="${escapeHtml(dl.filename)}">${escapeHtml(dl.filename)}</div>
+              <div class="dl-sub">${escapeHtml(subText)}</div>
+            </div>
+            <span class="${badgeCls}">${escapeHtml(badgeText)}</span>
+          `;
+          item.appendChild(top);
+
+          if (dl.state === 'in_progress') {
+            const track = document.createElement('div');
+            track.className = 'dl-track';
+            const fill = document.createElement('div');
+            if (ratio !== null) {
+              fill.className = 'dl-fill';
+              fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+            } else {
+              fill.className = 'dl-fill indeterminate';
+            }
+            track.appendChild(fill);
+            item.appendChild(track);
+
+            const foot = document.createElement('div');
+            foot.className = 'dl-actions';
+            const spd = formatSpeed(dl.speed_bps);
+            const eta = hasTotal ? formatEta(dl.eta_secs) : '';
+            const etaSpan = document.createElement('span');
+            etaSpan.className = 'dl-eta';
+            etaSpan.textContent = [spd, eta].filter(Boolean).join(' · ') || 'запуск загрузки...';
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.className = 'mini-btn';
+            cancelBtn.type = 'button';
+            cancelBtn.textContent = 'Отменить';
+            cancelBtn.addEventListener('click', () => invoke('cancel_download', { id: dl.id }));
+
+            foot.append(etaSpan, cancelBtn);
+            item.appendChild(foot);
+          } else if (dl.state === 'completed') {
+            const foot = document.createElement('div');
+            foot.className = 'dl-actions';
+            const btns = document.createElement('div');
+            btns.className = 'dl-btns';
+
+            const openBtn = document.createElement('button');
+            openBtn.className = isThreat ? 'mini-btn' : 'mini-btn primary';
+            openBtn.type = 'button';
+            openBtn.textContent = 'Открыть';
+            openBtn.title = isThreat ? 'Возможная угроза — открыть файл на свой страх и риск' : 'Открыть файл';
+            openBtn.addEventListener('click', async () => {
+              let ok = true;
+              if (window.__TAURI__ && window.__TAURI__.core) {
+                await window.__TAURI__.core.invoke('open_downloaded_file', { id: dl.id, force: true }).catch(() => { ok = false; });
+              }
+              if (ok) {
+                closeSmooth();
+              } else {
+                const subEl = item.querySelector('.dl-sub');
+                if (subEl) subEl.textContent = 'Не удалось открыть файл — возможно, он перемещён или удалён';
+              }
+            });
+            btns.appendChild(openBtn);
+
+            const dirBtn = document.createElement('button');
+            dirBtn.className = 'mini-btn';
+            dirBtn.type = 'button';
+            dirBtn.textContent = 'Папка';
+            dirBtn.addEventListener('click', async () => {
+              let ok = true;
+              if (window.__TAURI__ && window.__TAURI__.core) {
+                await window.__TAURI__.core.invoke('show_in_folder', { path: dl.path }).catch(() => { ok = false; });
+              }
+              if (ok) {
+                closeSmooth();
+              } else {
+                const subEl = item.querySelector('.dl-sub');
+                if (subEl) subEl.textContent = 'Файл не найден в папке загрузок';
+              }
+            });
+            btns.appendChild(dirBtn);
+
+            if (isThreat) {
+              const delBtn = document.createElement('button');
+              delBtn.className = 'mini-btn';
+              delBtn.type = 'button';
+              delBtn.textContent = 'Удалить';
+              delBtn.title = 'Удалить файл вручную (автоматически не удаляется)';
+              delBtn.addEventListener('click', async () => {
+                const list = await invoke('delete_downloaded_file', { id: dl.id });
+                if (Array.isArray(list)) { downloads = list; render(); }
+              });
+              btns.appendChild(delBtn);
+            }
+
+            foot.appendChild(btns);
+            item.appendChild(foot);
+          }
+
+          list.appendChild(item);
+        });
+      }
+
+      async function refresh() {
+        const items = await invoke('get_downloads');
+        if (Array.isArray(items)) {
+          downloads = items;
+          render();
+        }
+      }
+
+      document.getElementById('btnClosePopup').addEventListener('click', () => closeSmooth());
+      document.getElementById('btnAllDownloads').addEventListener('click', () => {
+        document.getElementById('popupShell').classList.remove('visible');
+        invoke('open_all_downloads_in_drawer');
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeSmooth();
+      });
+
+      if (window.__TAURI__ && window.__TAURI__.event) {
+        window.__TAURI__.event.listen('kuro-download-update', (ev) => {
+          const dl = ev.payload;
+          if (!dl || !dl.id) return;
+          const idx = downloads.findIndex(x => x.id === dl.id);
+          if (idx >= 0) downloads[idx] = dl;
+          else downloads.unshift(dl);
+          if (!updateItemInPlace(dl)) render();
+        });
+
+        window.__TAURI__.event.listen('kuro-popup-prepare', () => {
+          clearTimeout(closeTimer);
+          document.getElementById('popupShell').classList.remove('visible');
+        });
+
+        window.__TAURI__.event.listen('kuro-popup-opened', () => {
+          clearTimeout(closeTimer);
+          const sh = document.getElementById('popupShell');
+          sh.classList.remove('visible');
+          refresh();
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              sh.classList.add('visible');
+            });
+          });
+        });
+      }
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>

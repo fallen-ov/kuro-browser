@@ -1,0 +1,42 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Build artifacts & release binaries
+src-tauri/target/
+target/
+dist/
+build/
+*.exe
+*.msi
+*.pdb
+*.dll
+
+# Virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.egg-info/
+node_modules/
+
+# Sessions, databases, keys & logs
+*.session
+*.session-journal
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+*.sqlite
+*.log
+*.key
+*.pem
+*.ovpn
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

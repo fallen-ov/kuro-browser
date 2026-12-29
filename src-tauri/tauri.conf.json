@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kuro",
+  "version": "1.2.0",
+  "identifier": "ov.fallen.kuro",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: data: https: http:; font-src 'self' data:; connect-src 'self' http://kuro-media.localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi"],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "publisher": "Kuro Browser",
+    "shortDescription": "Fast monochrome desktop browser with VirusTotal Guard, AdBlock and AI",
+    "windows": {
+      "wix": {
+        "language": "en-US"
+      }
+    }
+  }
+}
