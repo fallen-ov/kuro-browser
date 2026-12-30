@@ -1,0 +1,3882 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Установка Kuro Browser</title>
+  <style>
+    :root {
+      --bg-obsidian: #050507;
+      --bg-deep: #090A0F;
+      --ink-primary: #F5F5F7;
+      --ink-secondary: rgba(245, 245, 247, 0.74);
+      --ink-muted: rgba(245, 245, 247, 0.46);
+      --ink-subtle: rgba(245, 245, 247, 0.30);
+      --glass-card-bg: linear-gradient(164deg, rgba(20, 21, 29, 0.72) 0%, rgba(10, 11, 16, 0.86) 100%);
+      --glass-surface: rgba(255, 255, 255, 0.042);
+      --glass-surface-hover: rgba(255, 255, 255, 0.082);
+      --glass-border: rgba(255, 255, 255, 0.11);
+      --glass-border-strong: rgba(255, 255, 255, 0.22);
+      --accent-silver: #F5F5F7;
+      --accent-crimson: #EF4444;
+      --accent-crimson-soft: rgba(239, 68, 68, 0.22);
+      --accent-emerald: #6EE7B7;
+      --accent-amber: #FCD34D;
+      --radius-shell: 22px;
+      --radius-card: 18px;
+      --radius-control: 12px;
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-snap: cubic-bezier(0.34, 1.4, 0.64, 1);
+      --ui-font: 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono-font: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+      --mx: 50%;
+      --my: 50%;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent !important;
+      color: var(--ink-primary);
+      font-family: var(--ui-font);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      padding: 8px;
+      display: flex;
+      align-items: stretch;
+      justify-content: stretch;
+    }
+
+    /* Main Obsidian Monolith Chassis */
+    .installer-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: var(--radius-shell);
+      background: var(--bg-obsidian);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.64),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+      opacity: 0;
+      transform: scale(0.968) translateY(7px);
+      transition:
+        opacity 480ms var(--ease-spring),
+        transform 560ms var(--ease-spring);
+      isolation: isolate;
+    }
+
+    .installer-shell.is-mounted {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+
+    /* Prismatic 1px Chrome Bevel Rim */
+    .installer-shell::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: linear-gradient(
+        138deg,
+        rgba(255, 255, 255, 0.44) 0%,
+        rgba(220, 224, 240, 0.15) 26%,
+        rgba(255, 255, 255, 0.05) 54%,
+        rgba(210, 215, 232, 0.22) 84%,
+        rgba(255, 255, 255, 0.34) 100%
+      );
+      -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 50;
+      transition: background 420ms ease;
+    }
+
+    .installer-shell[data-theme="uninstall"]::before {
+      background: linear-gradient(
+        138deg,
+        rgba(255, 255, 255, 0.32) 0%,
+        rgba(239, 68, 68, 0.30) 32%,
+        rgba(255, 255, 255, 0.05) 60%,
+        rgba(239, 68, 68, 0.22) 100%
+      );
+    }
+
+    /* Specular Top Light Edge */
+    .installer-shell::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 440px;
+      height: 1px;
+      transform: translateX(-50%);
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.28) 22%,
+        rgba(255, 255, 255, 0.78) 50%,
+        rgba(255, 255, 255, 0.28) 78%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.45));
+      pointer-events: none;
+      z-index: 51;
+      transition: background 420ms ease, filter 420ms ease;
+    }
+
+    .installer-shell[data-theme="uninstall"]::after {
+      background: linear-gradient(
+        90deg,
+        rgba(239, 68, 68, 0) 0%,
+        rgba(248, 113, 113, 0.38) 26%,
+        rgba(255, 232, 232, 0.72) 50%,
+        rgba(248, 113, 113, 0.38) 74%,
+        rgba(239, 68, 68, 0) 100%
+      );
+      filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.42));
+    }
+
+    /* Procedural Full-Bleed Canvas Backdrop */
+    #bgCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Subtle Ambient Glass Vignette Overlay */
+    .shell-atmosphere {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+      background:
+        radial-gradient(
+          420px circle at var(--mx) var(--my),
+          rgba(255, 255, 255, 0.042) 0%,
+          rgba(255, 255, 255, 0.012) 40%,
+          rgba(0, 0, 0, 0) 74%
+        );
+    }
+
+    .installer-shell[data-theme="uninstall"] .shell-atmosphere {
+      background:
+        radial-gradient(
+          420px circle at var(--mx) var(--my),
+          rgba(239, 68, 68, 0.06) 0%,
+          rgba(255, 255, 255, 0.015) 42%,
+          rgba(0, 0, 0, 0) 76%
+        );
+    }
+
+    /* Frameless Custom Top Bar */
+    .topbar {
+      position: relative;
+      z-index: 20;
+      height: 44px;
+      padding: 0 14px 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      cursor: default;
+    }
+
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      pointer-events: none;
+    }
+
+    .brand-mark {
+      width: 20px;
+      height: 20px;
+      display: grid;
+      place-items: center;
+      filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.28));
+    }
+
+    .brand-mark svg {
+      width: 19px;
+      height: 19px;
+      display: block;
+    }
+
+    .brand-label {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.24em;
+      color: rgba(245, 245, 247, 0.86);
+      text-transform: uppercase;
+    }
+
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      font-family: var(--mono-font);
+      letter-spacing: 0.02em;
+      color: rgba(245, 245, 247, 0.86);
+      background: rgba(255, 255, 255, 0.065);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+
+    .mode-pill {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 650;
+      letter-spacing: 0.10em;
+      text-transform: uppercase;
+    }
+
+    .mode-pill.show {
+      display: inline-flex;
+    }
+
+    .mode-pill.update {
+      color: #D1FAE5;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(110, 231, 183, 0.28);
+    }
+
+    .mode-pill.uninstall {
+      color: #FECACA;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.30);
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      z-index: 22;
+    }
+
+    .win-btn {
+      width: 30px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.035);
+      color: rgba(245, 245, 247, 0.72);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      outline: none;
+      transition:
+        background 180ms ease,
+        border-color 180ms ease,
+        color 180ms ease,
+        transform 140ms var(--ease-spring);
+    }
+
+    .win-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.20);
+      color: #FFFFFF;
+    }
+
+    .win-btn:active {
+      transform: scale(0.92);
+    }
+
+    .win-btn.close:hover {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(248, 113, 113, 0.42);
+      color: #FEE2E2;
+    }
+
+    .win-btn svg {
+      width: 12px;
+      height: 12px;
+      pointer-events: none;
+    }
+
+    /* Two-Column Luxury Split Body */
+    .main-split {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: stretch;
+      padding: 2px 18px 18px 22px;
+      gap: 16px;
+    }
+
+    /* LEFT HERO STAGE (~42.5%) */
+    .hero-stage {
+      width: 368px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 0 6px 2px 2px;
+      position: relative;
+    }
+
+    /* Open glass stage reserved cleanly for Canvas2D 3D orbital centerpiece */
+    .hero-canvas-window {
+      flex: 1;
+      min-height: 230px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 10px;
+      pointer-events: none;
+    }
+
+    .hero-live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 24px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: rgba(12, 13, 19, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(245, 245, 247, 0.78);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+      transition: border-color 300ms ease, color 300ms ease;
+    }
+
+    .hero-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #F5F5F7;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.85);
+      transition: background 300ms ease, box-shadow 300ms ease;
+    }
+
+    .installer-shell[data-view="installing"] .hero-live-dot {
+      animation: pulseDot 1.1s ease-in-out infinite;
+    }
+
+    .installer-shell[data-view="complete"] .hero-live-dot {
+      background: #6EE7B7;
+      box-shadow: 0 0 10px rgba(110, 231, 183, 0.9);
+    }
+
+    .installer-shell[data-theme="uninstall"] .hero-live-dot {
+      background: #F87171;
+      box-shadow: 0 0 10px rgba(248, 113, 113, 0.9);
+    }
+
+    .installer-shell[data-theme="uninstall"] .hero-live-badge {
+      border-color: rgba(239, 68, 68, 0.28);
+      color: rgba(254, 202, 202, 0.86);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.42); opacity: 0.55; }
+    }
+
+    .hero-identity {
+      text-align: center;
+    }
+
+    .hero-title {
+      font-size: 40px;
+      line-height: 1.02;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      background: linear-gradient(180deg, #FFFFFF 0%, #ECECF3 52%, #9B9CAD 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.65));
+    }
+
+    .hero-subtitle {
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: rgba(245, 245, 247, 0.54);
+    }
+
+    .feature-grid {
+      margin-top: 15px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .feature-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.024) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.085);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      font-size: 11px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.80);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: border-color 220ms ease, background 220ms ease, transform 220ms var(--ease-spring);
+    }
+
+    .feature-pill:hover {
+      border-color: rgba(255, 255, 255, 0.19);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.036) 100%);
+      transform: translateY(-1px);
+    }
+
+    .feature-pill svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      color: rgba(245, 245, 247, 0.82);
+    }
+
+    .hero-footer {
+      margin-top: 13px;
+      text-align: center;
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: rgba(245, 245, 247, 0.36);
+    }
+
+    /* RIGHT INTERACTIVE GLASS CARD (~57.5%) */
+    .glass-card {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      border-radius: var(--radius-card);
+      background: var(--glass-card-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(22px) saturate(118%);
+      -webkit-backdrop-filter: blur(22px) saturate(118%);
+      box-shadow:
+        0 18px 46px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.11),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+      overflow: hidden;
+    }
+
+    .glass-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 24px;
+      right: 24px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Smooth View Stack */
+    .view {
+      position: absolute;
+      inset: 0;
+      padding: 22px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(10px) scale(0.992);
+      transition:
+        opacity 300ms var(--ease-spring),
+        transform 340ms var(--ease-spring),
+        visibility 0ms linear 300ms;
+    }
+
+    .view.active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
+      transition:
+        opacity 320ms var(--ease-spring),
+        transform 380ms var(--ease-spring),
+        visibility 0ms linear 0ms;
+    }
+
+    .view-head {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .view-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .view-title {
+      font-size: 22px;
+      line-height: 1.18;
+      font-weight: 650;
+      letter-spacing: -0.024em;
+      background: linear-gradient(180deg, #FFFFFF 0%, #DFDFE8 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .view-desc {
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--ink-muted);
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .status-chip.emerald {
+      color: #D1FAE5;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(110, 231, 183, 0.30);
+    }
+
+    .status-chip.silver {
+      color: rgba(245, 245, 247, 0.88);
+      background: rgba(255, 255, 255, 0.075);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .status-chip.crimson {
+      color: #FECACA;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.32);
+    }
+
+    .running-notice {
+      display: none;
+      align-items: center;
+      gap: 7px;
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(251, 191, 36, 0.09);
+      border: 1px solid rgba(251, 191, 36, 0.24);
+      color: #FDE68A;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+
+    .running-notice.show {
+      display: flex;
+    }
+
+    .running-notice svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    /* Install Path Box */
+    .field-block {
+      margin-top: 12px;
+    }
+
+    .field-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+
+    .field-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .webview-tag {
+      font-size: 10.5px;
+      color: rgba(245, 245, 247, 0.50);
+      font-family: var(--mono-font);
+    }
+
+    .webview-tag.ok {
+      color: rgba(167, 243, 208, 0.80);
+    }
+
+    .path-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 38px;
+      padding: 0 5px 0 11px;
+      border-radius: var(--radius-control);
+      background: rgba(5, 5, 9, 0.64);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.36);
+      transition: border-color 200ms ease, box-shadow 200ms ease;
+    }
+
+    .path-box:hover {
+      border-color: rgba(255, 255, 255, 0.20);
+    }
+
+    .path-box.invalid {
+      border-color: rgba(248, 113, 113, 0.58);
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.36), 0 0 0 2px rgba(239, 68, 68, 0.12);
+    }
+
+    .path-icon {
+      width: 15px;
+      height: 15px;
+      color: rgba(245, 245, 247, 0.52);
+      flex-shrink: 0;
+    }
+
+    .path-text {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--mono-font);
+      font-size: 11.5px;
+      color: rgba(245, 245, 247, 0.90);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      direction: ltr;
+    }
+
+    .btn-browse {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.05) 100%);
+      color: var(--ink-primary);
+      font-family: var(--ui-font);
+      font-size: 11.5px;
+      font-weight: 550;
+      cursor: pointer;
+      flex-shrink: 0;
+      outline: none;
+      transition: background 180ms ease, border-color 180ms ease, transform 140ms var(--ease-spring);
+    }
+
+    .btn-browse:hover {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.09) 100%);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .btn-browse:active {
+      transform: scale(0.96);
+    }
+
+    .disk-meta {
+      margin-top: 5px;
+      min-height: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: rgba(245, 245, 247, 0.48);
+    }
+
+    .disk-meta.error {
+      color: #FCA5A5;
+    }
+
+    /* Tactile Liquid-Glass Switches */
+    .options-panel {
+      margin-top: 10px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.028);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      overflow: hidden;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 33px;
+      padding: 4px 12px;
+      cursor: pointer;
+      transition: background 160ms ease;
+    }
+
+    .toggle-row + .toggle-row {
+      border-top: 1px solid rgba(255, 255, 255, 0.052);
+    }
+
+    .toggle-row:hover {
+      background: rgba(255, 255, 255, 0.045);
+    }
+
+    .toggle-row.compact {
+      min-height: 30px;
+      padding: 3px 12px;
+    }
+
+    .toggle-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+
+    .toggle-label {
+      font-size: 12.2px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.88);
+    }
+
+    .toggle-sub {
+      font-size: 10.5px;
+      color: var(--ink-muted);
+    }
+
+    .switch {
+      position: relative;
+      width: 34px;
+      height: 19px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.11);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+      transition: background 240ms var(--ease-spring), border-color 240ms ease, box-shadow 240ms ease;
+    }
+
+    .switch-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #E8E8EE 0%, #B4B6C2 100%);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+      transition: transform 260ms var(--ease-snap), background 220ms ease;
+    }
+
+    .switch input:checked + .switch-track {
+      background: linear-gradient(180deg, #FFFFFF 0%, #D8DAE4 100%);
+      border-color: rgba(255, 255, 255, 0.82);
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.24);
+    }
+
+    .switch input:checked + .switch-track .switch-thumb {
+      transform: translateX(15px);
+      background: linear-gradient(180deg, #16171F 0%, #050507 100%);
+    }
+
+    .switch input:focus-visible + .switch-track {
+      outline: 2px solid rgba(255, 255, 255, 0.45);
+      outline-offset: 2px;
+    }
+
+    /* Collapsible Advanced Drawer */
+    .advanced-wrap {
+      margin-top: 7px;
+    }
+
+    .advanced-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px;
+      background: transparent;
+      border: none;
+      color: rgba(245, 245, 247, 0.58);
+      font-family: var(--ui-font);
+      font-size: 11.5px;
+      font-weight: 550;
+      cursor: pointer;
+      outline: none;
+      transition: color 180ms ease;
+    }
+
+    .advanced-trigger:hover {
+      color: rgba(245, 245, 247, 0.90);
+    }
+
+    .advanced-chevron {
+      width: 14px;
+      height: 14px;
+      transition: transform 260ms var(--ease-spring);
+    }
+
+    .advanced-wrap.open .advanced-chevron {
+      transform: rotate(180deg);
+    }
+
+    .advanced-drawer {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows 260ms var(--ease-spring), opacity 220ms ease, margin-top 260ms ease;
+    }
+
+    .advanced-wrap.open .advanced-drawer {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      margin-top: 4px;
+    }
+
+    .advanced-drawer-inner {
+      overflow: hidden;
+    }
+
+    .advanced-drawer-inner .options-panel {
+      margin-top: 0;
+    }
+
+    /* CTA Buttons */
+    .cta-footer {
+      margin-top: auto;
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      position: relative;
+      width: 100%;
+      height: 45px;
+      border-radius: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.62);
+      background: linear-gradient(180deg, #FFFFFF 0%, #EBEBF2 56%, #CFD2DD 100%);
+      color: #050507;
+      font-family: var(--ui-font);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      cursor: pointer;
+      overflow: hidden;
+      outline: none;
+      box-shadow:
+        0 10px 28px rgba(255, 255, 255, 0.14),
+        0 3px 10px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 #FFFFFF;
+      transition:
+        transform 180ms var(--ease-spring),
+        box-shadow 240ms ease,
+        filter 200ms ease,
+        opacity 200ms ease;
+    }
+
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      top: -20%;
+      left: -65%;
+      width: 48%;
+      height: 140%;
+      background: linear-gradient(
+        105deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.78) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      transform: skewX(-18deg);
+      pointer-events: none;
+      transition: left 620ms var(--ease-spring);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow:
+        0 12px 34px rgba(255, 255, 255, 0.22),
+        0 4px 12px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 #FFFFFF;
+    }
+
+    .btn-primary:hover:not(:disabled)::before {
+      left: 125%;
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(0) scale(0.985);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.36;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .btn-primary .btn-arrow {
+      width: 16px;
+      height: 16px;
+      transition: transform 220ms var(--ease-spring);
+    }
+
+    .btn-primary:hover:not(:disabled) .btn-arrow {
+      transform: translateX(3px);
+    }
+
+    .btn-danger {
+      position: relative;
+      width: 100%;
+      height: 44px;
+      border-radius: 13px;
+      border: 1px solid rgba(252, 165, 165, 0.45);
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.94) 0%, rgba(185, 28, 28, 0.96) 100%);
+      color: #FFF5F5;
+      font-family: var(--ui-font);
+      font-size: 13.5px;
+      font-weight: 650;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      overflow: hidden;
+      outline: none;
+      box-shadow:
+        0 10px 28px rgba(239, 68, 68, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26);
+      transition: transform 180ms var(--ease-spring), box-shadow 220ms ease, filter 180ms ease;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+      box-shadow:
+        0 12px 32px rgba(239, 68, 68, 0.34),
+        inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+
+    .btn-danger:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+
+    .btn-secondary-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-glass {
+      flex: 1;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.048);
+      color: rgba(245, 245, 247, 0.88);
+      font-family: var(--ui-font);
+      font-size: 12px;
+      font-weight: 550;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      outline: none;
+      transition: background 180ms ease, border-color 180ms ease, transform 140ms var(--ease-spring);
+    }
+
+    .btn-glass:hover {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+    }
+
+    .btn-glass:active {
+      transform: scale(0.975);
+    }
+
+    .btn-glass.subtle {
+      flex: 0 0 auto;
+      min-width: 94px;
+      color: rgba(245, 245, 247, 0.66);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .btn-glass svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    /* VIEW B — INSTALLING CHOREOGRAPHY */
+    .progress-hero {
+      margin-top: 8px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .progress-percent {
+      font-size: 48px;
+      line-height: 1;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      font-variant-numeric: tabular-nums;
+      background: linear-gradient(180deg, #FFFFFF 0%, #E2E3EC 62%, #8F91A4 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .progress-bytes {
+      font-family: var(--mono-font);
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: rgba(245, 245, 247, 0.62);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .progress-status-line {
+      margin-top: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.84);
+      min-height: 19px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chrome-progress-track {
+      position: relative;
+      margin-top: 14px;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.065);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+      overflow: visible;
+    }
+
+    .chrome-progress-fill {
+      position: relative;
+      height: 100%;
+      width: 0%;
+      min-width: 0;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(168, 172, 190, 0.72) 0%, #E6E7EF 55%, #FFFFFF 100%);
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.42);
+      transition: width 180ms linear;
+    }
+
+    .installer-shell[data-theme="uninstall"] .chrome-progress-fill {
+      background: linear-gradient(90deg, rgba(185, 28, 28, 0.85) 0%, #F87171 65%, #FEE2E2 100%);
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.52);
+    }
+
+    .chrome-progress-fill::after {
+      content: '';
+      position: absolute;
+      right: -2px;
+      top: 50%;
+      width: 12px;
+      height: 12px;
+      transform: translateY(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle, #FFFFFF 0%, rgba(255, 255, 255, 0.75) 45%, rgba(255, 255, 255, 0) 75%);
+      opacity: 0;
+      transition: opacity 200ms ease;
+    }
+
+    .chrome-progress-fill.has-glow::after {
+      opacity: 1;
+    }
+
+    /* 5-Step Vertical Stepper */
+    .stepper {
+      margin-top: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: relative;
+    }
+
+    .step-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 7px 11px;
+      border-radius: 11px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(245, 245, 247, 0.40);
+      font-size: 12.2px;
+      font-weight: 500;
+      transition:
+        background 240ms ease,
+        border-color 240ms ease,
+        color 240ms ease,
+        transform 240ms var(--ease-spring);
+    }
+
+    .step-item.active {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: rgba(255, 255, 255, 0.13);
+      color: #FFFFFF;
+      transform: translateX(2px);
+    }
+
+    .step-item.done {
+      color: rgba(245, 245, 247, 0.76);
+    }
+
+    .step-indicator {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.03);
+      position: relative;
+      transition: border-color 240ms ease, background 240ms ease;
+    }
+
+    .step-dot-idle {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(245, 245, 247, 0.28);
+    }
+
+    .step-spinner {
+      display: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 1.7px solid rgba(255, 255, 255, 0.22);
+      border-top-color: #FFFFFF;
+      animation: spinStep 760ms linear infinite;
+    }
+
+    .step-check {
+      display: none;
+      width: 11px;
+      height: 11px;
+      color: #050507;
+    }
+
+    .step-item.active .step-indicator {
+      border-color: rgba(255, 255, 255, 0.55);
+      background: rgba(255, 255, 255, 0.10);
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.22);
+    }
+
+    .step-item.active .step-dot-idle { display: none; }
+    .step-item.active .step-spinner { display: block; }
+
+    .step-item.done .step-indicator {
+      border-color: rgba(255, 255, 255, 0.85);
+      background: linear-gradient(180deg, #FFFFFF 0%, #D4D6E0 100%);
+    }
+
+    .step-item.done .step-dot-idle { display: none; }
+    .step-item.done .step-spinner { display: none; }
+    .step-item.done .step-check { display: block; }
+
+    .step-tag {
+      margin-left: auto;
+      font-family: var(--mono-font);
+      font-size: 10px;
+      color: rgba(245, 245, 247, 0.36);
+      letter-spacing: 0.04em;
+    }
+
+    .step-item.active .step-tag {
+      color: rgba(245, 245, 247, 0.72);
+    }
+
+    .step-item.done .step-tag {
+      color: rgba(167, 243, 208, 0.78);
+    }
+
+    @keyframes spinStep {
+      to { transform: rotate(360deg); }
+    }
+
+    .install-footnote {
+      margin-top: auto;
+      padding-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--ink-subtle);
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    /* VIEW C — CELEBRATORY COMPLETE */
+    .complete-badges {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+
+    .summary-card {
+      margin-top: 16px;
+      border-radius: 14px;
+      background: rgba(6, 7, 11, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.095);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .summary-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .summary-row + .summary-row {
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.055);
+    }
+
+    .summary-k {
+      font-size: 11px;
+      font-weight: 550;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .summary-v {
+      font-size: 12px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.90);
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .summary-path {
+      font-family: var(--mono-font);
+      font-size: 11px;
+      color: rgba(245, 245, 247, 0.86);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 248px;
+    }
+
+    .icon-action-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      background: rgba(255, 255, 255, 0.055);
+      color: rgba(245, 245, 247, 0.84);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      outline: none;
+      transition: background 180ms ease, border-color 180ms ease, transform 140ms var(--ease-spring);
+    }
+
+    .icon-action-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #FFFFFF;
+    }
+
+    .icon-action-btn:active {
+      transform: scale(0.92);
+    }
+
+    .icon-action-btn svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    .shortcut-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 5px;
+    }
+
+    .mini-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 21px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: rgba(245, 245, 247, 0.82);
+      background: rgba(255, 255, 255, 0.065);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .autolaunch-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.048);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      font-size: 11.5px;
+      color: rgba(245, 245, 247, 0.82);
+    }
+
+    .autolaunch-bar.show {
+      display: flex;
+    }
+
+    .autolaunch-cancel {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 7px;
+      padding: 3px 9px;
+      color: var(--ink-primary);
+      font-family: var(--ui-font);
+      font-size: 11px;
+      font-weight: 550;
+      cursor: pointer;
+      outline: none;
+      transition: background 160ms ease;
+    }
+
+    .autolaunch-cancel:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    /* VIEW D — UNINSTALL MODE */
+    .uninstall-path-card {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 13px;
+      background: rgba(18, 8, 10, 0.56);
+      border: 1px solid rgba(239, 68, 68, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .uninstall-path-val {
+      font-family: var(--mono-font);
+      font-size: 11.5px;
+      color: rgba(254, 226, 226, 0.90);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .uninstall-warn {
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.11);
+      border: 1px solid rgba(248, 113, 113, 0.26);
+      color: #FECACA;
+      font-size: 11.5px;
+      line-height: 1.4;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .uninstall-warn.show {
+      display: flex;
+    }
+
+    .uninstall-warn svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    /* VIEW E — ERROR STATE */
+    .error-emblem {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(248, 113, 113, 0.34);
+      color: #FCA5A5;
+      display: grid;
+      place-items: center;
+      margin-bottom: 12px;
+    }
+
+    .error-emblem svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .error-detail-box {
+      margin-top: 14px;
+      padding: 12px 13px;
+      border-radius: 12px;
+      background: rgba(18, 8, 10, 0.66);
+      border: 1px solid rgba(239, 68, 68, 0.26);
+      color: #FECACA;
+      font-family: var(--mono-font);
+      font-size: 11.5px;
+      line-height: 1.48;
+      word-break: break-word;
+      max-height: 155px;
+      overflow: hidden;
+    }
+
+    /* Close-Confirmation Modal While Busy */
+    .confirm-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: rgba(4, 4, 7, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 220ms ease, visibility 0ms linear 220ms;
+    }
+
+    .confirm-backdrop.show {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 220ms ease, visibility 0ms linear 0ms;
+    }
+
+    .confirm-modal {
+      width: 344px;
+      padding: 20px 22px;
+      border-radius: 16px;
+      background: linear-gradient(165deg, rgba(24, 25, 34, 0.96) 0%, rgba(11, 12, 17, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      transform: scale(0.95) translateY(6px);
+      transition: transform 240ms var(--ease-spring);
+    }
+
+    .confirm-backdrop.show .confirm-modal {
+      transform: scale(1) translateY(0);
+    }
+
+    .confirm-title {
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--ink-primary);
+    }
+
+    .confirm-text {
+      margin-top: 6px;
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--ink-muted);
+    }
+
+    .confirm-actions {
+      margin-top: 16px;
+      display: flex;
+      gap: 8px;
+    }
+
+    .confirm-actions .btn-primary {
+      height: 36px;
+      font-size: 12px;
+      border-radius: 10px;
+    }
+
+    .confirm-actions .btn-glass {
+      height: 36px;
+      font-size: 12px;
+      border-radius: 10px;
+      color: #FCA5A5;
+      border-color: rgba(248, 113, 113, 0.28);
+    }
+
+    .confirm-actions .btn-glass:hover {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #FEE2E2;
+    }
+  </style>
+</head>
+<body>
+  <div class="installer-shell" id="installerShell" data-view="welcome" data-theme="install">
+    <canvas id="bgCanvas" aria-hidden="true"></canvas>
+    <div class="shell-atmosphere" aria-hidden="true"></div>
+
+    <!-- Custom Minimal Frameless Top Bar -->
+    <header class="topbar" id="topBar" data-tauri-drag-region>
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <defs>
+              <linearGradient id="yyPearl" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF" />
+                <stop offset="65%" stop-color="#E4E5EE" />
+                <stop offset="100%" stop-color="#A8AAB8" />
+              </linearGradient>
+            </defs>
+            <circle cx="12" cy="12" r="10.2" fill="#07070B" stroke="rgba(255,255,255,0.34)" stroke-width="1" />
+            <path d="M12 2.2A9.8 9.8 0 0 1 12 21.8A4.9 4.9 0 0 1 12 12A4.9 4.9 0 0 0 12 2.2Z" fill="url(#yyPearl)" />
+            <circle cx="12" cy="7.1" r="1.65" fill="#07070B" />
+            <circle cx="12" cy="16.9" r="1.65" fill="#F5F5F7" />
+          </svg>
+        </span>
+        <span class="brand-label">KURO SETUP</span>
+        <span class="version-pill" id="versionBadge">v1.4.0</span>
+        <span class="mode-pill" id="modePill"></span>
+      </div>
+
+      <div class="topbar-controls">
+        <button type="button" class="win-btn" id="btnMinimize" title="Свернуть" aria-label="Свернуть">
+          <svg viewBox="0 0 12 12" fill="none">
+            <path d="M2.2 6.2H9.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button type="button" class="win-btn close" id="btnClose" title="Закрыть" aria-label="Закрыть">
+          <svg viewBox="0 0 12 12" fill="none">
+            <path d="M2.8 2.8L9.2 9.2M9.2 2.8L2.8 9.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Two-Column Luxury Split Layout -->
+    <main class="main-split">
+      <!-- Left Hero Showcase -->
+      <section class="hero-stage" aria-label="Обзор Kuro Browser">
+        <div class="hero-canvas-window">
+          <div class="hero-live-badge" id="heroLiveBadge">
+            <span class="hero-live-dot"></span>
+            <span id="heroLiveText">ГОТОВ К УСТАНОВКЕ</span>
+          </div>
+        </div>
+
+        <div class="hero-identity">
+          <h1 class="hero-title">Kuro</h1>
+          <p class="hero-subtitle">Obsidian Monochrome Browser</p>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-pill">
+            <svg viewBox="0 0 16 16" fill="none">
+              <rect x="2.5" y="4" width="11" height="8" rx="2" stroke="currentColor" stroke-width="1.25" />
+              <path d="M5.5 7.2H8.8M5.5 9.6H10.5M5 2V4M8 2V4M11 2V4M5 12V14M8 12V14M11 12V14" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" />
+            </svg>
+            <span>100–300 МБ ОЗУ</span>
+          </div>
+          <div class="feature-pill">
+            <svg viewBox="0 0 16 16" fill="none">
+              <path d="M8 1.9L13.2 4V7.6C13.2 10.8 11 13.2 8 14.2C5 13.2 2.8 10.8 2.8 7.6V4L8 1.9Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+              <path d="M5.8 8.1L7.3 9.6L10.4 6.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>AdBlock + Guard</span>
+          </div>
+          <div class="feature-pill">
+            <svg viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.25" />
+              <ellipse cx="8" cy="8" rx="6.2" ry="2.7" transform="rotate(-24 8 8)" stroke="currentColor" stroke-width="1.1" />
+              <ellipse cx="8" cy="8" rx="6.2" ry="2.7" transform="rotate(24 8 8)" stroke="currentColor" stroke-width="1.1" opacity="0.65" />
+            </svg>
+            <span>17 интро-анимаций</span>
+          </div>
+          <div class="feature-pill">
+            <svg viewBox="0 0 16 16" fill="none">
+              <path d="M9.1 1.8L3.4 9.1H7.9L6.9 14.2L12.6 6.9H8.1L9.1 1.8Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+            </svg>
+            <span>Rust + WebView2</span>
+          </div>
+        </div>
+
+        <p class="hero-footer">Windows x64 • Офлайн-установщик • SHA-256</p>
+      </section>
+
+      <!-- Right Interactive Glass Card -->
+      <section class="glass-card" aria-live="polite">
+        <!-- VIEW A: WELCOME / CONFIGURE -->
+        <div class="view active" id="viewWelcome">
+          <div class="view-head">
+            <div class="view-head-row">
+              <h2 class="view-title" id="welcomeTitle">Установить Kuro</h2>
+              <span class="status-chip emerald" id="updateChip" style="display: none;">Обновление</span>
+            </div>
+            <p class="view-desc" id="welcomeSubtitle">Быстрая офлайн-установка без фоновых сервисов и лишнего ПО.</p>
+          </div>
+
+          <div class="running-notice" id="runningNotice">
+            <svg viewBox="0 0 16 16" fill="none">
+              <circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.3" />
+              <path d="M8 4.8V8.4M8 10.9V11.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+            </svg>
+            <span>Обнаружен запущенный Kuro — процесс будет аккуратно закрыт перед обновлением.</span>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label-row">
+              <span class="field-label">Папка установки</span>
+              <span class="webview-tag" id="webviewTag">WebView2: проверка…</span>
+            </div>
+            <div class="path-box" id="pathBox">
+              <svg class="path-icon" viewBox="0 0 16 16" fill="none">
+                <path d="M2 4.2C2 3.4 2.6 2.8 3.4 2.8H6.1L7.5 4.2H12.6C13.4 4.2 14 4.8 14 5.6V11.8C14 12.6 13.4 13.2 12.6 13.2H3.4C2.6 13.2 2 12.6 2 11.8V4.2Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+              </svg>
+              <span class="path-text" id="installPathText" title="">C:\Users\User\AppData\Local\Kuro</span>
+              <button type="button" class="btn-browse" id="btnBrowse">Обзор…</button>
+            </div>
+            <div class="disk-meta" id="diskMeta">Свободно: — • Требуется: ~23 МБ</div>
+          </div>
+
+          <div class="options-panel">
+            <label class="toggle-row" for="optDesktop">
+              <span class="toggle-label">Ярлык на рабочем столе</span>
+              <span class="switch">
+                <input type="checkbox" id="optDesktop" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+            <label class="toggle-row" for="optStartMenu">
+              <span class="toggle-label">Ярлык в меню Пуск</span>
+              <span class="switch">
+                <input type="checkbox" id="optStartMenu" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+            <label class="toggle-row" for="optAutostart">
+              <span class="toggle-label">Запускать вместе с Windows</span>
+              <span class="switch">
+                <input type="checkbox" id="optAutostart" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+            <label class="toggle-row" for="optLaunchAfter">
+              <span class="toggle-label">Запустить Kuro после установки</span>
+              <span class="switch">
+                <input type="checkbox" id="optLaunchAfter" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="advanced-wrap" id="advancedWrap">
+            <button type="button" class="advanced-trigger" id="btnAdvancedToggle" aria-expanded="false">
+              <span>Дополнительные параметры</span>
+              <svg class="advanced-chevron" viewBox="0 0 16 16" fill="none">
+                <path d="M4.2 6.2L8 10L11.8 6.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <div class="advanced-drawer">
+              <div class="advanced-drawer-inner">
+                <div class="options-panel">
+                  <label class="toggle-row compact" for="optTaskbarPin">
+                    <span class="toggle-label">Обновить ярлык на панели задач</span>
+                    <span class="switch">
+                      <input type="checkbox" id="optTaskbarPin" checked />
+                      <span class="switch-track"><span class="switch-thumb"></span></span>
+                    </span>
+                  </label>
+                  <label class="toggle-row compact" for="optRegisterApps">
+                    <span class="toggle-label">Зарегистрировать в приложениях Windows</span>
+                    <span class="switch">
+                      <input type="checkbox" id="optRegisterApps" checked />
+                      <span class="switch-track"><span class="switch-thumb"></span></span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cta-footer">
+            <button type="button" class="btn-primary" id="btnStartInstall">
+              <span id="btnStartInstallLabel">Установить Kuro</span>
+              <svg class="btn-arrow" viewBox="0 0 16 16" fill="none">
+                <path d="M3.5 8H12.5M8.8 4.3L12.5 8L8.8 11.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIEW B: INSTALLING / UNINSTALLING PROGRESS -->
+        <div class="view" id="viewInstalling">
+          <div class="view-head">
+            <div class="view-head-row">
+              <h2 class="view-title" id="installingTitle">Установка Kuro</h2>
+              <span class="status-chip silver" id="installingChip">Шаг 1 из 5</span>
+            </div>
+          </div>
+
+          <div class="progress-hero">
+            <div class="progress-percent" id="progressPercent">0%</div>
+            <div class="progress-bytes" id="progressBytes">0.0 / 22.6 МБ</div>
+          </div>
+
+          <div class="progress-status-line" id="progressMessage">Подготовка к установке…</div>
+
+          <div class="chrome-progress-track">
+            <div class="chrome-progress-fill" id="progressFill"></div>
+          </div>
+
+          <div class="stepper" id="stepperList">
+            <div class="step-item active" data-step="1">
+              <span class="step-indicator">
+                <span class="step-dot-idle"></span>
+                <span class="step-spinner"></span>
+                <svg class="step-check" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.5 6.3L4.9 8.7L9.6 3.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="step-label">Проверка системы и WebView2</span>
+              <span class="step-tag">01</span>
+            </div>
+            <div class="step-item" data-step="2">
+              <span class="step-indicator">
+                <span class="step-dot-idle"></span>
+                <span class="step-spinner"></span>
+                <svg class="step-check" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.5 6.3L4.9 8.7L9.6 3.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="step-label">Распаковка ядра Kuro</span>
+              <span class="step-tag">02</span>
+            </div>
+            <div class="step-item" data-step="3">
+              <span class="step-indicator">
+                <span class="step-dot-idle"></span>
+                <span class="step-spinner"></span>
+                <svg class="step-check" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.5 6.3L4.9 8.7L9.6 3.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="step-label">Проверка целостности SHA-256</span>
+              <span class="step-tag">03</span>
+            </div>
+            <div class="step-item" data-step="4">
+              <span class="step-indicator">
+                <span class="step-dot-idle"></span>
+                <span class="step-spinner"></span>
+                <svg class="step-check" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.5 6.3L4.9 8.7L9.6 3.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="step-label">Ярлыки и регистрация в Windows</span>
+              <span class="step-tag">04</span>
+            </div>
+            <div class="step-item" data-step="5">
+              <span class="step-indicator">
+                <span class="step-dot-idle"></span>
+                <span class="step-spinner"></span>
+                <svg class="step-check" viewBox="0 0 12 12" fill="none">
+                  <path d="M2.5 6.3L4.9 8.7L9.6 3.7" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="step-label">Финализация</span>
+              <span class="step-tag">05</span>
+            </div>
+          </div>
+
+          <div class="install-footnote">
+            <span>Не закрывайте окно до завершения</span>
+            <span id="installTargetShort" style="font-family: var(--mono-font);">SHA-256</span>
+          </div>
+        </div>
+
+        <!-- VIEW C: CELEBRATORY COMPLETE -->
+        <div class="view" id="viewComplete">
+          <div class="complete-badges">
+            <span class="status-chip emerald" id="completeShaBadge">SHA-256 ✓</span>
+            <span class="status-chip silver" id="completeVersionBadge">v1.4.0</span>
+          </div>
+
+          <div class="view-head">
+            <h2 class="view-title" id="completeTitle">Kuro готов к работе</h2>
+            <p class="view-desc" id="completeSubtitle">Файлы распакованы, подпись проверена, ярлыки настроены.</p>
+          </div>
+
+          <div class="summary-card" id="completeSummaryCard">
+            <div class="summary-row">
+              <span class="summary-k">Папка установки</span>
+              <div class="summary-v">
+                <span class="summary-path" id="completeDirText" title="">C:\Users\User\AppData\Local\Kuro</span>
+                <button type="button" class="icon-action-btn" id="btnOpenFolder" title="Открыть папку установки" aria-label="Открыть папку установки">
+                  <svg viewBox="0 0 16 16" fill="none">
+                    <path d="M2.2 4.4C2.2 3.6 2.8 3 3.6 3H6.2L7.5 4.3H12.4C13.2 4.3 13.8 4.9 13.8 5.7V11.6C13.8 12.4 13.2 13 12.4 13H3.6C2.8 13 2.2 12.4 2.2 11.6V4.4Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="summary-row">
+              <span class="summary-k">Версия и среда</span>
+              <div class="summary-v">
+                <span id="completeEnvText">Kuro 1.4.0 • WebView2 готов</span>
+              </div>
+            </div>
+            <div class="summary-row" id="completeShortcutsRow">
+              <span class="summary-k">Ярлыки</span>
+              <div class="shortcut-pills" id="completeShortcutsPills">
+                <span class="mini-pill">Рабочий стол</span>
+                <span class="mini-pill">Меню Пуск</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="autolaunch-bar" id="autoLaunchBar">
+            <span id="autoLaunchText">Автозапуск через 3с…</span>
+            <button type="button" class="autolaunch-cancel" id="btnCancelAutoLaunch">Отмена</button>
+          </div>
+
+          <div class="cta-footer" id="completeInstallActions">
+            <button type="button" class="btn-primary" id="btnLaunchKuro">
+              <span>Запустить Kuro</span>
+              <svg class="btn-arrow" viewBox="0 0 16 16" fill="none">
+                <path d="M4.5 3.6L12.2 8L4.5 12.4V3.6Z" fill="currentColor" />
+              </svg>
+            </button>
+            <div class="btn-secondary-row">
+              <button type="button" class="btn-glass" id="btnDefaultApps">
+                <svg viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.25" />
+                  <path d="M2.5 8H13.5M8 2.2C9.6 4 10.4 5.9 10.4 8C10.4 10.1 9.6 12 8 13.8C6.4 12 5.6 10.1 5.6 8C5.6 5.9 6.4 4 8 2.2Z" stroke="currentColor" stroke-width="1.1" />
+                </svg>
+                <span>Браузер по умолчанию</span>
+              </button>
+              <button type="button" class="btn-glass subtle" id="btnCloseDone">Закрыть</button>
+            </div>
+          </div>
+
+          <div class="cta-footer" id="completeUninstallActions" style="display: none;">
+            <button type="button" class="btn-primary" id="btnCloseUninstallDone">
+              <span>Закрыть</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIEW D: UNINSTALL MODE -->
+        <div class="view" id="viewUninstall">
+          <div class="view-head">
+            <div class="view-head-row">
+              <h2 class="view-title">Удалить Kuro Browser?</h2>
+              <span class="status-chip crimson">Удаление</span>
+            </div>
+            <p class="view-desc">Исполняемые файлы, ярлыки и системная регистрация будут удалены с компьютера.</p>
+          </div>
+
+          <div class="uninstall-path-card">
+            <span class="field-label">Установленная копия</span>
+            <span class="uninstall-path-val" id="uninstallDirText" title="">C:\Users\User\AppData\Local\Kuro</span>
+          </div>
+
+          <div class="options-panel" style="margin-top: 14px;">
+            <label class="toggle-row" for="optKeepUserData" style="min-height: 50px; padding: 8px 13px;">
+              <span class="toggle-copy">
+                <span class="toggle-label">Сохранить закладки, историю и настройки</span>
+                <span class="toggle-sub">Профиль останется доступен при повторной установке</span>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="optKeepUserData" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="uninstall-warn" id="uninstallDataWarn">
+            <svg viewBox="0 0 16 16" fill="none">
+              <path d="M8 2.2L14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+              <path d="M8 6.2V9.2M8 11.2V11.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+            </svg>
+            <span>Все локальные закладки, история, настройки и кэш профиля Kuro будут удалены безвозвратно.</span>
+          </div>
+
+          <div class="cta-footer">
+            <button type="button" class="btn-danger" id="btnStartUninstall">
+              <svg viewBox="0 0 16 16" fill="none" style="width:15px;height:15px;">
+                <path d="M3 4.4H13M6.2 4.4V3.1C6.2 2.6 6.6 2.2 7.1 2.2H8.9C9.4 2.2 9.8 2.6 9.8 3.1V4.4M4.3 4.4L4.9 12.6C5 13.3 5.5 13.8 6.2 13.8H9.8C10.5 13.8 11 13.3 11.1 12.6L11.7 4.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Удалить Kuro</span>
+            </button>
+            <div class="btn-secondary-row">
+              <button type="button" class="btn-glass" id="btnCancelUninstall">Отмена</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW E: ERROR CARD -->
+        <div class="view" id="viewError">
+          <div class="error-emblem" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.7" />
+              <path d="M12 7.6V12.8M12 16.2V16.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="view-head">
+            <h2 class="view-title" id="errorTitle">Не удалось завершить установку</h2>
+            <p class="view-desc">Проверьте права доступа к папке и закройте запущенные копии браузера.</p>
+          </div>
+
+          <div class="error-detail-box" id="errorDetailText">Неизвестная ошибка операции.</div>
+
+          <div class="cta-footer">
+            <button type="button" class="btn-primary" id="btnErrorRetry">
+              <span>Повторить</span>
+            </button>
+            <div class="btn-secondary-row">
+              <button type="button" class="btn-glass" id="btnErrorBack">Назад</button>
+              <button type="button" class="btn-glass subtle" id="btnErrorClose">Закрыть</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Busy Close Confirmation Modal -->
+    <div class="confirm-backdrop" id="confirmCloseModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="confirm-modal">
+        <div class="confirm-title" id="confirmTitle">Операция ещё выполняется</div>
+        <p class="confirm-text">Если закрыть установщик сейчас, файлы Kuro могут остаться неполными. Рекомендуем дождаться завершения.</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-primary" id="btnConfirmKeep">Продолжить</button>
+          <button type="button" class="btn-glass" id="btnConfirmForceClose">Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =======================================================================
+      // 1. SAFE ENVIRONMENT & DOM HELPERS (Headless Node VM & WebView2 Safe)
+      // =======================================================================
+      const hasWindow = typeof window !== 'undefined';
+      const hasDocument = typeof document !== 'undefined';
+      const nowMs = () => {
+        if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+          return performance.now();
+        }
+        return Date.now();
+      };
+
+      const clamp = (v, lo, hi) => {
+        if (!Number.isFinite(v)) return lo;
+        return v < lo ? lo : (v > hi ? hi : v);
+      };
+      const clamp01 = (v) => clamp(v, 0, 1);
+      const safeR = (r) => (Number.isFinite(r) && r > 0.001 ? r : 0.001);
+      const safeNum = (n, fb) => (Number.isFinite(n) ? n : (fb || 0));
+      const lerp = (a, b, t) => a + (b - a) * clamp01(t);
+
+      function $(id) {
+        if (!hasDocument || typeof document.getElementById !== 'function') return null;
+        return document.getElementById(id);
+      }
+
+      function on(el, evt, fn) {
+        if (el && typeof el.addEventListener === 'function') {
+          el.addEventListener(evt, fn);
+        }
+      }
+
+      function setText(el, text) {
+        if (el) el.textContent = String(text);
+      }
+
+      function setDisplay(el, show, displayVal) {
+        if (el && el.style) {
+          el.style.display = show ? (displayVal || '') : 'none';
+        }
+      }
+
+      function setClass(el, cls, active) {
+        if (!el || !el.classList) return;
+        if (active) el.classList.add(cls);
+        else el.classList.remove(cls);
+      }
+
+      function setAttr(el, name, val) {
+        if (el && typeof el.setAttribute === 'function') {
+          el.setAttribute(name, String(val));
+        }
+      }
+
+      function formatBytesRu(bytes) {
+        const b = Number(bytes);
+        if (!Number.isFinite(b) || b <= 0) return '0 МБ';
+        const gb = 1024 * 1024 * 1024;
+        const mb = 1024 * 1024;
+        if (b >= gb) return (b / gb).toFixed(1) + ' ГБ';
+        if (b >= mb) return (b / mb).toFixed(1) + ' МБ';
+        return Math.max(1, Math.round(b / 1024)) + ' КБ';
+      }
+
+      function formatRequiredMb(bytes) {
+        const b = Number(bytes);
+        if (!Number.isFinite(b) || b <= 0) return '~23 МБ';
+        const mb = Math.max(1, Math.ceil(b / (1024 * 1024)));
+        return '~' + mb + ' МБ';
+      }
+
+      // =======================================================================
+      // 2. EXACT 1:1 TAURI V2 IPC BRIDGE + OFFLINE PREVIEW FALLBACK
+      // =======================================================================
+      function hasTauriRuntime() {
+        return hasWindow && Boolean(
+          window.__TAURI__ &&
+          window.__TAURI__.core &&
+          typeof window.__TAURI__.core.invoke === 'function'
+        );
+      }
+
+      const tauriInvoke = (cmd, args = {}) => {
+        if (hasTauriRuntime()) {
+          return window.__TAURI__.core.invoke(cmd, args);
+        }
+        return previewMockDispatch(cmd, args);
+      };
+
+      const INSTALL_STEP_LABELS = [
+        'Проверка системы и WebView2',
+        'Распаковка ядра Kuro',
+        'Проверка целостности SHA-256',
+        'Ярлыки и регистрация в Windows',
+        'Финализация'
+      ];
+
+      const UNINSTALL_STEP_LABELS = [
+        'Завершение процессов Kuro',
+        'Удаление файлов и ярлыков',
+        'Очистка регистрации Windows',
+        'Проверка профиля пользователя',
+        'Финализация удаления'
+      ];
+
+      const state = {
+        view: 'welcome',
+        mode: 'install',
+        isUpdate: false,
+        isBusy: false,
+        pathValid: true,
+        pathError: '',
+        installDir: 'C:\\Users\\User\\AppData\\Local\\Kuro',
+        progress: 0,
+        lastOperation: 'install',
+        installResult: null,
+        uninstallResult: null,
+        autoLaunchTimer: null,
+        autoLaunchSeconds: 3,
+        info: {
+          version: '1.4.0',
+          mode: 'install',
+          defaultInstallDir: 'C:\\Users\\User\\AppData\\Local\\Kuro',
+          existingInstallDir: null,
+          isUpdate: false,
+          payloadSizeBytes: 23653376,
+          payloadSha256: '',
+          webview2Version: '132.0.2957.127',
+          freeSpaceBytes: 128849018880,
+          isKuroRunning: false,
+          hasTaskbarPin: false
+        }
+      };
+
+      let previewTimers = [];
+      function clearPreviewTimers() {
+        if (typeof clearTimeout !== 'function') return;
+        for (let i = 0; i < previewTimers.length; i++) {
+          clearTimeout(previewTimers[i]);
+        }
+        previewTimers = [];
+      }
+
+      function previewMockDispatch(cmd, args) {
+        let previewMode = 'install';
+        if (hasWindow && window.location && typeof URLSearchParams !== 'undefined') {
+          try {
+            const p = new URLSearchParams(window.location.search || '');
+            if (p.get('mode') === 'uninstall') previewMode = 'uninstall';
+          } catch (_) {}
+        }
+
+        switch (cmd) {
+          case 'get_installer_info':
+            return Promise.resolve({
+              version: '1.4.0',
+              mode: previewMode,
+              defaultInstallDir: 'C:\\Users\\User\\AppData\\Local\\Kuro',
+              existingInstallDir: previewMode === 'uninstall' ? 'C:\\Users\\User\\AppData\\Local\\Kuro' : null,
+              isUpdate: false,
+              payloadSizeBytes: 23653376,
+              payloadSha256: 'c2ec825ac73464d1f740285560f0a97ae21e2188c40737e8d41608b9b3713acc',
+              webview2Version: '132.0.2957.127',
+              freeSpaceBytes: 138412032000,
+              isKuroRunning: false,
+              hasTaskbarPin: true
+            });
+          case 'check_install_path': {
+            const p = String((args && args.path) || '').trim();
+            const valid = p.length >= 3 && !/[<>"|?*]/.test(p);
+            return Promise.resolve({
+              valid,
+              normalizedPath: p || state.info.defaultInstallDir,
+              freeSpaceBytes: 138412032000,
+              isUpdate: false,
+              error: valid ? null : 'Укажите корректный путь для установки Kuro.'
+            });
+          }
+          case 'browse_install_dir':
+            return Promise.resolve((args && args.currentPath) || state.installDir);
+          case 'start_install':
+            return new Promise((resolve) => {
+              clearPreviewTimers();
+              const opts = (args && args.options) || {};
+              const total = state.info.payloadSizeBytes || 23653376;
+              const frames = [
+                { t: 180, step: 1, stage: 'preflight', pct: 10, msg: 'Проверка системы и среды WebView2…' },
+                { t: 520, step: 2, stage: 'extract', pct: 32, msg: 'Распаковка ядра Kuro…' },
+                { t: 920, step: 2, stage: 'extract', pct: 64, msg: 'Распаковка ядра Kuro…' },
+                { t: 1300, step: 3, stage: 'verify', pct: 80, msg: 'Проверка контрольной суммы SHA-256…' },
+                { t: 1680, step: 4, stage: 'shortcuts', pct: 92, msg: 'Создание ярлыков и регистрация в Windows…' },
+                { t: 2040, step: 5, stage: 'finalize', pct: 100, msg: 'Завершение установки…' }
+              ];
+              if (typeof setTimeout === 'function') {
+                frames.forEach((f) => {
+                  const id = setTimeout(() => {
+                    handleProgressEvent({
+                      step: f.step,
+                      totalSteps: 5,
+                      stage: f.stage,
+                      percent: f.pct,
+                      bytesWritten: Math.round((f.pct / 100) * total),
+                      totalBytes: total,
+                      message: f.msg
+                    });
+                  }, f.t);
+                  previewTimers.push(id);
+                });
+                const doneId = setTimeout(() => {
+                  const shortcuts = [];
+                  if (opts.createDesktopShortcut) shortcuts.push('Рабочий стол');
+                  if (opts.createStartMenuShortcut) shortcuts.push('Меню Пуск');
+                  if (opts.updateTaskbarPin) shortcuts.push('Панель задач');
+                  if (opts.registerWindowsApps) shortcuts.push('Приложения Windows');
+                  resolve({
+                    installDir: opts.installDir || state.installDir,
+                    exePath: (opts.installDir || state.installDir) + '\\Kuro.exe',
+                    version: state.info.version || '1.4.0',
+                    isUpdate: Boolean(state.isUpdate),
+                    shortcutsCreated: shortcuts,
+                    sha256Verified: true
+                  });
+                }, 2280);
+                previewTimers.push(doneId);
+              } else {
+                resolve({
+                  installDir: opts.installDir || state.installDir,
+                  exePath: (opts.installDir || state.installDir) + '\\Kuro.exe',
+                  version: state.info.version || '1.4.0',
+                  isUpdate: Boolean(state.isUpdate),
+                  shortcutsCreated: ['Рабочий стол', 'Меню Пуск'],
+                  sha256Verified: true
+                });
+              }
+            });
+          case 'start_uninstall':
+            return new Promise((resolve) => {
+              clearPreviewTimers();
+              const opts = (args && args.options) || {};
+              const frames = [
+                { t: 180, step: 1, stage: 'close', pct: 20, msg: 'Завершение активных процессов Kuro…' },
+                { t: 620, step: 2, stage: 'remove', pct: 56, msg: 'Удаление файлов и системных ярлыков…' },
+                { t: 1120, step: 3, stage: 'registry', pct: 84, msg: 'Очистка регистрации в Windows…' },
+                { t: 1480, step: 5, stage: 'finalize', pct: 100, msg: 'Завершение удаления…' }
+              ];
+              if (typeof setTimeout === 'function') {
+                frames.forEach((f) => {
+                  const id = setTimeout(() => {
+                    handleProgressEvent({
+                      step: f.step,
+                      totalSteps: 5,
+                      stage: f.stage,
+                      percent: f.pct,
+                      bytesWritten: 0,
+                      totalBytes: 0,
+                      message: f.msg
+                    });
+                  }, f.t);
+                  previewTimers.push(id);
+                });
+                const doneId = setTimeout(() => {
+                  resolve({
+                    removedDir: opts.installDir || state.installDir,
+                    keptUserData: Boolean(opts.keepUserData)
+                  });
+                }, 1700);
+                previewTimers.push(doneId);
+              } else {
+                resolve({
+                  removedDir: opts.installDir || state.installDir,
+                  keptUserData: Boolean(opts.keepUserData)
+                });
+              }
+            });
+          default:
+            return Promise.resolve(null);
+        }
+      }
+
+      // =======================================================================
+      // 3. DOM REFERENCES
+      // =======================================================================
+      const el = {
+        shell: $('installerShell'),
+        topBar: $('topBar'),
+        versionBadge: $('versionBadge'),
+        modePill: $('modePill'),
+        btnMinimize: $('btnMinimize'),
+        btnClose: $('btnClose'),
+        heroLiveText: $('heroLiveText'),
+        viewWelcome: $('viewWelcome'),
+        viewInstalling: $('viewInstalling'),
+        viewComplete: $('viewComplete'),
+        viewUninstall: $('viewUninstall'),
+        viewError: $('viewError'),
+        welcomeTitle: $('welcomeTitle'),
+        welcomeSubtitle: $('welcomeSubtitle'),
+        updateChip: $('updateChip'),
+        runningNotice: $('runningNotice'),
+        webviewTag: $('webviewTag'),
+        pathBox: $('pathBox'),
+        installPathText: $('installPathText'),
+        btnBrowse: $('btnBrowse'),
+        diskMeta: $('diskMeta'),
+        optDesktop: $('optDesktop'),
+        optStartMenu: $('optStartMenu'),
+        optAutostart: $('optAutostart'),
+        optLaunchAfter: $('optLaunchAfter'),
+        optTaskbarPin: $('optTaskbarPin'),
+        optRegisterApps: $('optRegisterApps'),
+        advancedWrap: $('advancedWrap'),
+        btnAdvancedToggle: $('btnAdvancedToggle'),
+        btnStartInstall: $('btnStartInstall'),
+        btnStartInstallLabel: $('btnStartInstallLabel'),
+        installingTitle: $('installingTitle'),
+        installingChip: $('installingChip'),
+        progressPercent: $('progressPercent'),
+        progressBytes: $('progressBytes'),
+        progressMessage: $('progressMessage'),
+        progressFill: $('progressFill'),
+        stepperList: $('stepperList'),
+        installTargetShort: $('installTargetShort'),
+        completeShaBadge: $('completeShaBadge'),
+        completeVersionBadge: $('completeVersionBadge'),
+        completeTitle: $('completeTitle'),
+        completeSubtitle: $('completeSubtitle'),
+        completeSummaryCard: $('completeSummaryCard'),
+        completeDirText: $('completeDirText'),
+        btnOpenFolder: $('btnOpenFolder'),
+        completeEnvText: $('completeEnvText'),
+        completeShortcutsRow: $('completeShortcutsRow'),
+        completeShortcutsPills: $('completeShortcutsPills'),
+        autoLaunchBar: $('autoLaunchBar'),
+        autoLaunchText: $('autoLaunchText'),
+        btnCancelAutoLaunch: $('btnCancelAutoLaunch'),
+        completeInstallActions: $('completeInstallActions'),
+        completeUninstallActions: $('completeUninstallActions'),
+        btnLaunchKuro: $('btnLaunchKuro'),
+        btnDefaultApps: $('btnDefaultApps'),
+        btnCloseDone: $('btnCloseDone'),
+        btnCloseUninstallDone: $('btnCloseUninstallDone'),
+        uninstallDirText: $('uninstallDirText'),
+        optKeepUserData: $('optKeepUserData'),
+        uninstallDataWarn: $('uninstallDataWarn'),
+        btnStartUninstall: $('btnStartUninstall'),
+        btnCancelUninstall: $('btnCancelUninstall'),
+        errorTitle: $('errorTitle'),
+        errorDetailText: $('errorDetailText'),
+        btnErrorRetry: $('btnErrorRetry'),
+        btnErrorBack: $('btnErrorBack'),
+        btnErrorClose: $('btnErrorClose'),
+        confirmCloseModal: $('confirmCloseModal'),
+        btnConfirmKeep: $('btnConfirmKeep'),
+        btnConfirmForceClose: $('btnConfirmForceClose')
+      };
+
+      // =======================================================================
+      // 4. PROCEDURAL 60FPS CANVAS2D OBSIDIAN-CHROME ENGINE
+      // =======================================================================
+      const canvas = $('bgCanvas');
+      const ctx = (canvas && typeof canvas.getContext === 'function')
+        ? canvas.getContext('2d', { alpha: true })
+        : null;
+
+      let W = 900;
+      let H = 580;
+      let DPR = 1;
+      let lastWinW = -1;
+      let lastWinH = -1;
+      let lastWinDpr = -1;
+
+      function syncCanvasSize() {
+        if (!canvas) return;
+        const winW = (hasWindow && Number.isFinite(window.innerWidth)) ? window.innerWidth : 900;
+        const winH = (hasWindow && Number.isFinite(window.innerHeight)) ? window.innerHeight : 580;
+        const winDpr = (hasWindow && Number.isFinite(window.devicePixelRatio)) ? window.devicePixelRatio : 1;
+        if (winW === lastWinW && winH === lastWinH && winDpr === lastWinDpr) return;
+        lastWinW = winW;
+        lastWinH = winH;
+        lastWinDpr = winDpr;
+
+        DPR = clamp(winDpr || 1, 1, 2);
+        W = Math.max(0, winW);
+        H = Math.max(0, winH);
+
+        const bw = Math.max(1, Math.floor(W * DPR));
+        const bh = Math.max(1, Math.floor(H * DPR));
+        if (canvas.width !== bw) canvas.width = bw;
+        if (canvas.height !== bh) canvas.height = bh;
+        if (ctx && typeof ctx.setTransform === 'function') {
+          ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        }
+      }
+
+      // Deterministic PRNG for silky repeatable luxury particles & grain
+      let rngState = 133791;
+      function rand() {
+        rngState = (rngState * 16807) % 2147483647;
+        return (rngState - 1) / 2147483646;
+      }
+
+      // 68 depth-layered floating silver dust / ink particles
+      const PARTICLE_COUNT = 68;
+      const particles = [];
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        particles.push({
+          angle: rand() * Math.PI * 2,
+          baseRadius: 56 + rand() * 148,
+          orbitTilt: 0.56 + rand() * 0.44,
+          inclination: (rand() - 0.5) * 0.9,
+          speed: (0.14 + rand() * 0.28) * (i % 3 === 0 ? -1 : 1),
+          z: 0.28 + rand() * 0.72,
+          size: 0.85 + rand() * 1.95,
+          isInk: i % 5 === 0,
+          phase: rand() * Math.PI * 2,
+          spiralOffset: rand()
+        });
+      }
+
+      // Static subtle micro-grain specks across obsidian chassis
+      const GRAIN_COUNT = 54;
+      const grainSpecks = [];
+      for (let i = 0; i < GRAIN_COUNT; i++) {
+        grainSpecks.push({
+          nx: rand(),
+          ny: rand(),
+          r: 0.5 + rand() * 0.9,
+          alpha: 0.02 + rand() * 0.045,
+          phase: rand() * Math.PI * 2
+        });
+      }
+
+      // Celebration silver ember burst pool
+      const embers = [];
+      function spawnEmberBurst() {
+        embers.length = 0;
+        for (let i = 0; i < 34; i++) {
+          const ang = (i / 34) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+          embers.push({
+            angle: ang,
+            dist: 38 + rand() * 16,
+            speed: 95 + rand() * 165,
+            size: 1.0 + rand() * 2.1,
+            life: 1.0,
+            decay: 0.48 + rand() * 0.44
+          });
+        }
+      }
+
+      // 3 volumetric tilted orbital rings
+      const orbitalRings = [
+        { radius: 82, tiltX: 1.12, tiltZ: -0.44, speed: 0.42, width: 1.85, sheenPhase: 0.0, alpha: 0.86 },
+        { radius: 100, tiltX: 1.18, tiltZ: 0.62, speed: -0.31, width: 1.45, sheenPhase: 2.15, alpha: 0.66 },
+        { radius: 118, tiltX: 1.24, tiltZ: -1.16, speed: 0.22, width: 1.05, sheenPhase: 4.3, alpha: 0.44 }
+      ];
+
+      // Live animation state smoothly interpolated across view transitions
+      const anim = {
+        time: 0,
+        lastTs: 0,
+        mouseX: 0.35,
+        mouseY: 0.42,
+        smoothMouseX: 0.35,
+        smoothMouseY: 0.42,
+        targetProgress: 0,
+        displayProgress: 0,
+        orbitSpeedMul: 1.0,
+        crimsonMix: 0,
+        completeMix: 0,
+        installingMix: 0,
+        checkReveal: 0,
+        shockwave: 0,
+        shockwaveActive: false,
+        ringPhase: 0,
+        yyRotation: 0
+      };
+
+      function triggerCompleteCelebration() {
+        anim.shockwave = 0.001;
+        anim.shockwaveActive = true;
+        anim.checkReveal = 0;
+        spawnEmberBurst();
+      }
+
+      function mixColor(r1, g1, b1, r2, g2, b2, t) {
+        const k = clamp01(t);
+        return [
+          Math.round(r1 + (r2 - r1) * k),
+          Math.round(g1 + (g2 - g1) * k),
+          Math.round(b1 + (b2 - b1) * k)
+        ];
+      }
+
+      function drawObsidianBackdrop(cx, cy, crimson) {
+        // Deep obsidian radial vignette (#040406 -> #0c0d14 -> #030305)
+        const maxR = safeR(Math.hypot(W, H) * 0.82);
+        const bgGrad = ctx.createRadialGradient(
+          safeNum(cx, W * 0.25),
+          safeNum(cy, H * 0.44),
+          safeR(12),
+          safeNum(cx, W * 0.25),
+          safeNum(cy, H * 0.44),
+          Math.max(12.001, maxR)
+        );
+        if (crimson > 0.02) {
+          const c0 = mixColor(17, 18, 26, 26, 11, 14, crimson);
+          const c1 = mixColor(9, 10, 15, 13, 7, 9, crimson);
+          bgGrad.addColorStop(0, 'rgb(' + c0[0] + ',' + c0[1] + ',' + c0[2] + ')');
+          bgGrad.addColorStop(0.42, 'rgb(' + c1[0] + ',' + c1[1] + ',' + c1[2] + ')');
+          bgGrad.addColorStop(1, '#030305');
+        } else {
+          bgGrad.addColorStop(0, '#11121A');
+          bgGrad.addColorStop(0.42, '#090A0F');
+          bgGrad.addColorStop(1, '#030305');
+        }
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Ambient mouse-following silver spotlight
+        const mx = safeNum(anim.smoothMouseX * W, W * 0.4);
+        const my = safeNum(anim.smoothMouseY * H, H * 0.4);
+        const spotR = safeR(Math.max(W, H) * 0.38);
+        const spot = ctx.createRadialGradient(mx, my, safeR(2), mx, my, Math.max(2.001, spotR));
+        const sc = mixColor(232, 236, 250, 239, 96, 96, crimson);
+        spot.addColorStop(0, 'rgba(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ',0.065)');
+        spot.addColorStop(0.48, 'rgba(' + sc[0] + ',' + sc[1] + ',' + sc[2] + ',0.018)');
+        spot.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = spot;
+        ctx.fillRect(0, 0, W, H);
+
+        // Ultra-subtle architectural hairline grid
+        ctx.save();
+        try {
+          const gridStep = 44;
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.022)';
+          ctx.beginPath();
+          for (let gx = (cx % gridStep); gx < W; gx += gridStep) {
+            const x = Math.round(gx) + 0.5;
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, H);
+          }
+          for (let gy = (cy % gridStep); gy < H; gy += gridStep) {
+            const y = Math.round(gy) + 0.5;
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
+          }
+          ctx.stroke();
+
+          // Subtle micro-grain shimmer specks
+          for (let i = 0; i < GRAIN_COUNT; i++) {
+            const g = grainSpecks[i];
+            const a = clamp01(g.alpha * (0.65 + 0.35 * Math.sin(anim.time * 0.9 + g.phase)));
+            if (a <= 0.004) continue;
+            ctx.globalAlpha = a;
+            ctx.fillStyle = '#F5F5F7';
+            ctx.beginPath();
+            ctx.arc(safeNum(g.nx * W, 0), safeNum(g.ny * H, 0), safeR(g.r), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      function drawCoreHaloAndCompass(cx, cy, baseScale, crimson, breathe) {
+        ctx.save();
+        try {
+          ctx.translate(cx, cy);
+
+          // Volumetric breathing ambient metallic halo
+          const haloR = safeR((152 + breathe * 12 + anim.installingMix * 16) * baseScale);
+          const innerR = safeR(14 * baseScale);
+          const hg = ctx.createRadialGradient(0, 0, innerR, 0, 0, Math.max(innerR + 0.001, haloR));
+          if (crimson > 0.02) {
+            const a0 = clamp01(0.18 + 0.08 * breathe + 0.06 * crimson);
+            const c = mixColor(232, 236, 248, 239, 68, 68, crimson);
+            hg.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a0.toFixed(3) + ')');
+            hg.addColorStop(0.45, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + clamp01(a0 * 0.34).toFixed(3) + ')');
+            hg.addColorStop(1, 'rgba(5,5,7,0)');
+          } else {
+            const a0 = clamp01(0.16 + 0.06 * breathe + anim.completeMix * 0.11);
+            hg.addColorStop(0, 'rgba(236,240,252,' + a0.toFixed(3) + ')');
+            hg.addColorStop(0.45, 'rgba(186,192,212,' + clamp01(a0 * 0.28).toFixed(3) + ')');
+            hg.addColorStop(1, 'rgba(5,5,7,0)');
+          }
+          ctx.fillStyle = hg;
+          ctx.beginPath();
+          ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Precision counter-rotating compass calibration ticks
+          const compR = safeR(128 * baseScale);
+          ctx.rotate(-anim.ringPhase * 0.09);
+          const ticks = 48;
+          for (let i = 0; i < ticks; i++) {
+            const a = (i / ticks) * Math.PI * 2;
+            const major = i % 6 === 0;
+            const r0 = compR - (major ? 6.5 : 3.2) * baseScale;
+            const r1 = compR;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+            ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+            ctx.lineWidth = major ? 1.15 : 0.7;
+            ctx.strokeStyle = crimson > 0.35
+              ? (major ? 'rgba(248,113,113,0.24)' : 'rgba(255,255,255,0.08)')
+              : (major ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.075)');
+            ctx.stroke();
+          }
+
+          // Faint concentric precision ring
+          ctx.beginPath();
+          ctx.arc(0, 0, safeR(134 * baseScale), 0, Math.PI * 2);
+          ctx.lineWidth = 0.75;
+          ctx.strokeStyle = crimson > 0.35 ? 'rgba(239,68,68,0.14)' : 'rgba(255,255,255,0.075)';
+          ctx.stroke();
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      // Draw either back half (z <= 0) or front half (z > 0) of 3D liquid-chrome orbital rings
+      function drawOrbitalRingsLayer(cx, cy, baseScale, crimson, frontPass) {
+        const tiltMouseX = (anim.smoothMouseY - 0.5) * 0.24;
+        const tiltMouseY = (anim.smoothMouseX - 0.5) * 0.26;
+        const steps = 72;
+
+        ctx.save();
+        try {
+          ctx.translate(cx, cy);
+
+          for (let rIdx = 0; rIdx < orbitalRings.length; rIdx++) {
+            const ring = orbitalRings[rIdx];
+            const radius = safeR(ring.radius * baseScale * (1 - anim.installingMix * 0.045));
+            const rotZ = ring.tiltZ + Math.sin(anim.time * 0.28 + rIdx) * 0.08 + tiltMouseY * 0.45;
+            const tiltX = ring.tiltX + tiltMouseX * (0.7 + rIdx * 0.15);
+            const cosZ = Math.cos(rotZ);
+            const sinZ = Math.sin(rotZ);
+            const cosX = Math.cos(tiltX);
+            const sinX = Math.sin(tiltX);
+            const sheenAng = (anim.ringPhase * ring.speed * 1.65 + ring.sheenPhase) % (Math.PI * 2);
+
+            let prevX = 0;
+            let prevY = 0;
+            let prevZ = 0;
+            let hasPrev = false;
+
+            for (let s = 0; s <= steps; s++) {
+              const theta = (s / steps) * Math.PI * 2;
+              const lx = Math.cos(theta) * radius;
+              const ly = Math.sin(theta) * radius;
+
+              // Tilt around X then rotate in screen Z
+              const ty = ly * cosX;
+              const tz = ly * sinX;
+              const px = lx * cosZ - ty * sinZ;
+              const py = lx * sinZ + ty * cosZ;
+              const pz = tz;
+
+              const isFront = pz >= 0;
+              if (hasPrev && isFront === frontPass) {
+                const depthNorm = clamp01((pz / radius + 1) * 0.5);
+                // Specular highlight distance along ring
+                let dAng = Math.abs(Math.atan2(Math.sin(theta - sheenAng), Math.cos(theta - sheenAng)));
+                const glint = Math.pow(Math.max(0, 1 - dAng / 0.85), 2.6);
+                let dAng2 = Math.abs(Math.atan2(Math.sin(theta - (sheenAng + Math.PI)), Math.cos(theta - (sheenAng + Math.PI))));
+                const glint2 = Math.pow(Math.max(0, 1 - dAng2 / 0.65), 2.8) * 0.55;
+                const spec = clamp01(glint + glint2);
+
+                const segAlpha = clamp01(ring.alpha * (0.16 + 0.56 * depthNorm + 0.42 * spec));
+                const rgb = mixColor(218, 222, 236, 248, 128, 128, crimson * (0.55 + 0.35 * spec));
+                const hiR = Math.round(lerp(rgb[0], 255, spec));
+                const hiG = Math.round(lerp(rgb[1], 255, spec));
+                const hiB = Math.round(lerp(rgb[2], 255, spec));
+
+                ctx.beginPath();
+                ctx.moveTo(prevX, prevY);
+                ctx.lineTo(px, py);
+                ctx.strokeStyle = 'rgba(' + hiR + ',' + hiG + ',' + hiB + ',' + segAlpha.toFixed(3) + ')';
+                ctx.lineWidth = Math.max(0.45, ring.width * (0.65 + 0.55 * depthNorm + 0.65 * spec) * baseScale);
+                ctx.lineCap = 'round';
+                ctx.stroke();
+              }
+
+              prevX = px;
+              prevY = py;
+              prevZ = pz;
+              hasPrev = true;
+            }
+
+            // Traveling bright specular chrome bead along the ring rim
+            const bxL = Math.cos(sheenAng) * radius;
+            const byL = Math.sin(sheenAng) * radius;
+            const bty = byL * cosX;
+            const btz = byL * sinX;
+            if ((btz >= 0) === frontPass) {
+              const bpx = bxL * cosZ - bty * sinZ;
+              const bpy = bxL * sinZ + bty * cosZ;
+              const beadR = safeR((2.6 + (frontPass ? 1.2 : 0.3)) * baseScale);
+              const bg = ctx.createRadialGradient(bpx, bpy, safeR(0.2), bpx, bpy, Math.max(0.201, beadR * 3.1));
+              const bc = mixColor(255, 255, 255, 255, 175, 175, crimson * 0.7);
+              bg.addColorStop(0, 'rgba(' + bc[0] + ',' + bc[1] + ',' + bc[2] + ',' + clamp01(frontPass ? 0.96 : 0.45).toFixed(3) + ')');
+              bg.addColorStop(0.4, 'rgba(' + bc[0] + ',' + bc[1] + ',' + bc[2] + ',0.25)');
+              bg.addColorStop(1, 'rgba(255,255,255,0)');
+              ctx.fillStyle = bg;
+              ctx.beginPath();
+              ctx.arc(bpx, bpy, safeR(beadR * 3.1), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      function drawParticlesAndFilaments(cx, cy, baseScale, crimson) {
+        const pts = [];
+        const spiralPull = anim.installingMix * (0.28 + anim.displayProgress * 0.34);
+
+        ctx.save();
+        try {
+          for (let i = 0; i < PARTICLE_COUNT; i++) {
+            const p = particles[i];
+            const speedBoost = 1 + anim.installingMix * (1.2 + anim.displayProgress * 2.4);
+            const ang = p.angle + anim.time * p.speed * speedBoost * (crimson > 0.5 ? -0.65 : 1);
+            const spiralPulse = anim.installingMix > 0.01
+              ? ((p.spiralOffset + anim.time * 0.28 * (0.6 + anim.displayProgress)) % 1)
+              : 0;
+            const rBase = p.baseRadius * (1 - spiralPull * (0.35 + 0.65 * spiralPulse));
+            const r = Math.max(24, rBase) * baseScale;
+            const inc = p.inclination;
+            const ex = Math.cos(ang) * r;
+            const ey = Math.sin(ang) * r * p.orbitTilt;
+            const rx = ex * Math.cos(inc) - ey * Math.sin(inc);
+            const ry = ex * Math.sin(inc) + ey * Math.cos(inc);
+            const px = safeNum(cx + rx + (anim.smoothMouseX - 0.5) * 16 * p.z, cx);
+            const py = safeNum(cy + ry + (anim.smoothMouseY - 0.5) * 12 * p.z, cy);
+
+            const twinkle = 0.55 + 0.45 * Math.sin(anim.time * 1.9 + p.phase);
+            const alpha = clamp01((0.18 + 0.56 * p.z) * twinkle);
+
+            pts.push({ x: px, y: py, z: p.z, dist: Math.hypot(px - cx, py - cy) });
+
+            // Subtle inward velocity streak while installing
+            if (anim.installingMix > 0.05 && !p.isInk) {
+              const tailLen = (5 + 11 * anim.displayProgress) * anim.installingMix * p.z;
+              const dx = cx - px;
+              const dy = cy - py;
+              const d = Math.hypot(dx, dy) || 1;
+              ctx.beginPath();
+              ctx.moveTo(px, py);
+              ctx.lineTo(px - (dx / d) * tailLen, py - (dy / d) * tailLen);
+              const tc = mixColor(235, 240, 255, 248, 128, 128, crimson);
+              ctx.strokeStyle = 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + clamp01(alpha * 0.35).toFixed(3) + ')';
+              ctx.lineWidth = Math.max(0.5, p.size * 0.55);
+              ctx.stroke();
+            }
+
+            ctx.beginPath();
+            ctx.arc(px, py, safeR(p.size * baseScale * (0.7 + 0.45 * p.z)), 0, Math.PI * 2);
+            if (p.isInk) {
+              ctx.fillStyle = 'rgba(12,13,20,' + clamp01(alpha * 0.9).toFixed(3) + ')';
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255,255,255,' + clamp01(alpha * 0.25).toFixed(3) + ')';
+              ctx.lineWidth = 0.6;
+              ctx.stroke();
+            } else {
+              const pc = mixColor(240, 242, 252, 252, 165, 165, crimson * 0.72);
+              ctx.fillStyle = 'rgba(' + pc[0] + ',' + pc[1] + ',' + pc[2] + ',' + alpha.toFixed(3) + ')';
+              ctx.fill();
+            }
+          }
+
+          // Delicate faint filaments connecting core-adjacent particles
+          const maxLinkDist = 56 * baseScale;
+          const coreLimit = 148 * baseScale;
+          ctx.lineWidth = 0.65;
+          const fc = mixColor(230, 234, 248, 248, 113, 113, crimson * 0.75);
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[i];
+            if (a.dist > coreLimit) continue;
+            for (let j = i + 1; j < pts.length; j++) {
+              const b = pts[j];
+              if (b.dist > coreLimit) continue;
+              const dd = Math.hypot(a.x - b.x, a.y - b.y);
+              if (dd < maxLinkDist && dd > 4) {
+                const fa = clamp01((1 - dd / maxLinkDist) * 0.14 * Math.min(a.z, b.z));
+                ctx.beginPath();
+                ctx.moveTo(a.x, a.y);
+                ctx.lineTo(b.x, b.y);
+                ctx.strokeStyle = 'rgba(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ',' + fa.toFixed(3) + ')';
+                ctx.stroke();
+              }
+            }
+          }
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      function drawKuroMedallion(cx, cy, baseScale, crimson) {
+        const R = safeR(50 * baseScale);
+
+        ctx.save();
+        try {
+          ctx.translate(cx, cy);
+
+          // Soft grounding dark aura beneath the brushed chrome bezel
+          const shadowR = safeR(R * 1.48);
+          const sg = ctx.createRadialGradient(0, 4 * baseScale, safeR(R * 0.55), 0, 4 * baseScale, Math.max(R * 0.55 + 0.001, shadowR));
+          sg.addColorStop(0, 'rgba(0,0,0,0.88)');
+          sg.addColorStop(0.65, 'rgba(2,2,4,0.45)');
+          sg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(0, 4 * baseScale, shadowR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Outer machined liquid-chrome bezel ring
+          const bezelR = safeR(R + 3.2 * baseScale);
+          const bezelGrad = ctx.createLinearGradient(-bezelR, -bezelR, bezelR, bezelR);
+          if (crimson > 0.35) {
+            bezelGrad.addColorStop(0, '#FFF1F2');
+            bezelGrad.addColorStop(0.32, '#FDA4AF');
+            bezelGrad.addColorStop(0.58, '#45151C');
+            bezelGrad.addColorStop(1, '#F87171');
+          } else {
+            bezelGrad.addColorStop(0, '#FFFFFF');
+            bezelGrad.addColorStop(0.30, '#D4D6E0');
+            bezelGrad.addColorStop(0.56, '#2E303C');
+            bezelGrad.addColorStop(0.82, '#B6B9C8');
+            bezelGrad.addColorStop(1, '#F5F5F7');
+          }
+          ctx.beginPath();
+          ctx.arc(0, 0, bezelR, 0, Math.PI * 2);
+          ctx.fillStyle = bezelGrad;
+          ctx.fill();
+
+          // Inner recessed obsidian cavity
+          ctx.beginPath();
+          ctx.arc(0, 0, R, 0, Math.PI * 2);
+          ctx.fillStyle = '#06060A';
+          ctx.fill();
+
+          // Clip inside medallion for Yin-Yang + sapphire glass gloss
+          ctx.save();
+          try {
+            ctx.beginPath();
+            ctx.arc(0, 0, R, 0, Math.PI * 2);
+            ctx.clip();
+
+            // Yin-Yang rotation (gently dims behind checkmark seal when complete)
+            const yyAlpha = clamp01(1 - anim.completeMix * 0.62);
+            ctx.save();
+            try {
+              ctx.globalAlpha = yyAlpha;
+              ctx.rotate(anim.yyRotation);
+
+              // Yin half (deep velvet obsidian)
+              ctx.beginPath();
+              ctx.arc(0, 0, R, Math.PI / 2, -Math.PI / 2, false);
+              ctx.arc(0, -R / 2, safeR(R / 2), -Math.PI / 2, Math.PI / 2, false);
+              ctx.arc(0, R / 2, safeR(R / 2), -Math.PI / 2, Math.PI / 2, true);
+              ctx.closePath();
+              const yinG = ctx.createRadialGradient(R * 0.2, R * 0.24, safeR(R * 0.06), 0, 0, Math.max(R * 0.06 + 0.001, R));
+              yinG.addColorStop(0, '#232431');
+              yinG.addColorStop(0.62, '#0B0C12');
+              yinG.addColorStop(1, '#020204');
+              ctx.fillStyle = yinG;
+              ctx.fill();
+
+              // Yang half (brushed silver pearl)
+              ctx.beginPath();
+              ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
+              ctx.arc(0, R / 2, safeR(R / 2), Math.PI / 2, -Math.PI / 2, false);
+              ctx.arc(0, -R / 2, safeR(R / 2), Math.PI / 2, -Math.PI / 2, true);
+              ctx.closePath();
+              const yangG = ctx.createRadialGradient(-R * 0.24, -R * 0.28, safeR(R * 0.06), 0, 0, Math.max(R * 0.06 + 0.001, R));
+              if (crimson > 0.35) {
+                yangG.addColorStop(0, '#FFF5F5');
+                yangG.addColorStop(0.66, '#E4D8DC');
+                yangG.addColorStop(1, '#A4929A');
+              } else {
+                yangG.addColorStop(0, '#FFFFFF');
+                yangG.addColorStop(0.64, '#E8E9F0');
+                yangG.addColorStop(1, '#B4B6C4');
+              }
+              ctx.fillStyle = yangG;
+              ctx.fill();
+
+              // Obsidian eye inside Yang
+              ctx.beginPath();
+              ctx.arc(0, -R / 2, safeR(R * 0.16), 0, Math.PI * 2);
+              ctx.fillStyle = '#07070B';
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+              ctx.lineWidth = 0.9;
+              ctx.stroke();
+
+              // Pearl eye inside Yin
+              ctx.beginPath();
+              ctx.arc(0, R / 2, safeR(R * 0.16), 0, Math.PI * 2);
+              ctx.fillStyle = crimson > 0.35 ? '#FECACA' : '#F5F5F7';
+              ctx.fill();
+            } finally {
+              ctx.restore();
+            }
+
+            // Celebratory glowing obsidian + metallic Checkmark Seal overlay on complete
+            if (anim.completeMix > 0.01) {
+              ctx.save();
+              try {
+                const cm = clamp01(anim.completeMix);
+                // Dark smoked obsidian core backdrop for razor checkmark contrast
+                const sealBg = ctx.createRadialGradient(0, -R * 0.2, safeR(R * 0.05), 0, 0, Math.max(R * 0.05 + 0.001, R));
+                sealBg.addColorStop(0, 'rgba(28,31,42,' + clamp01(cm * 0.90).toFixed(3) + ')');
+                sealBg.addColorStop(1, 'rgba(6,7,11,' + clamp01(cm * 0.96).toFixed(3) + ')');
+                ctx.fillStyle = sealBg;
+                ctx.fillRect(-R, -R, R * 2, R * 2);
+
+                // Inner precision metallic seal ring
+                ctx.beginPath();
+                ctx.arc(0, 0, safeR(R * 0.78), 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255,255,255,' + clamp01(cm * 0.36).toFixed(3) + ')';
+                ctx.lineWidth = 1.2 * baseScale;
+                ctx.stroke();
+
+                // Animated luminous brushed-silver checkmark stroke
+                const prog = clamp01(anim.checkReveal);
+                const x1 = -R * 0.30;
+                const y1 = R * 0.02;
+                const x2 = -R * 0.07;
+                const y2 = R * 0.25;
+                const x3 = R * 0.33;
+                const y3 = -R * 0.22;
+
+                if (prog > 0.01) {
+                  ctx.beginPath();
+                  ctx.moveTo(x1, y1);
+                  if (prog <= 0.42) {
+                    const p1 = prog / 0.42;
+                    ctx.lineTo(lerp(x1, x2, p1), lerp(y1, y2, p1));
+                  } else {
+                    const p2 = (prog - 0.42) / 0.58;
+                    ctx.lineTo(x2, y2);
+                    ctx.lineTo(lerp(x2, x3, p2), lerp(y2, y3, p2));
+                  }
+                  ctx.lineCap = 'round';
+                  ctx.lineJoin = 'round';
+                  ctx.lineWidth = Math.max(2.2, 5.2 * baseScale);
+                  ctx.shadowColor = 'rgba(255,255,255,0.75)';
+                  ctx.shadowBlur = 16;
+                  const cg = ctx.createLinearGradient(x1, y3, x3, y2);
+                  cg.addColorStop(0, '#FFFFFF');
+                  cg.addColorStop(0.6, '#EAEBF3');
+                  cg.addColorStop(1, '#B8BAC8');
+                  ctx.strokeStyle = cg;
+                  ctx.globalAlpha = cm;
+                  ctx.stroke();
+                }
+              } finally {
+                ctx.restore();
+              }
+            }
+
+            // Watch-crystal sapphire specular dome gloss
+            const glossG = ctx.createLinearGradient(-R * 0.7, -R * 0.95, R * 0.45, R * 0.35);
+            glossG.addColorStop(0, 'rgba(255,255,255,0.28)');
+            glossG.addColorStop(0.35, 'rgba(255,255,255,0.06)');
+            glossG.addColorStop(0.55, 'rgba(255,255,255,0)');
+            glossG.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = glossG;
+            ctx.beginPath();
+            ctx.arc(0, -R * 0.12, safeR(R * 0.96), 0, Math.PI * 2);
+            ctx.fill();
+          } finally {
+            ctx.restore();
+          }
+
+          // Crisp inner bezel hairline reflection
+          ctx.beginPath();
+          ctx.arc(0, 0, R, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      // Radial liquid-chrome progress arc wrapping around medallion during installation
+      function drawRadialProgressArc(cx, cy, baseScale, crimson) {
+        if (anim.installingMix <= 0.015) return;
+        const p = clamp01(anim.displayProgress);
+        const arcR = safeR(64 * baseScale);
+
+        ctx.save();
+        try {
+          ctx.translate(cx, cy);
+          ctx.globalAlpha = clamp01(anim.installingMix);
+
+          // Recessed circular chrome track
+          ctx.beginPath();
+          ctx.arc(0, 0, arcR, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+          ctx.lineWidth = Math.max(1.5, 3.2 * baseScale);
+          ctx.stroke();
+
+          // Active liquid-chrome progress sweep
+          const startA = -Math.PI / 2;
+          const sweep = Math.max(0.02, p * Math.PI * 2);
+          const endA = startA + sweep;
+
+          ctx.beginPath();
+          ctx.arc(0, 0, arcR, startA, endA, false);
+          ctx.lineCap = 'round';
+          ctx.lineWidth = Math.max(2, 3.8 * baseScale);
+          ctx.shadowColor = crimson > 0.35 ? 'rgba(248,113,113,0.85)' : 'rgba(255,255,255,0.85)';
+          ctx.shadowBlur = 14;
+          const ag = ctx.createLinearGradient(-arcR, -arcR, arcR, arcR);
+          if (crimson > 0.35) {
+            ag.addColorStop(0, '#FCA5A5');
+            ag.addColorStop(0.55, '#EF4444');
+            ag.addColorStop(1, '#FFF5F5');
+          } else {
+            ag.addColorStop(0, '#B8BAC8');
+            ag.addColorStop(0.55, '#F5F5F7');
+            ag.addColorStop(1, '#FFFFFF');
+          }
+          ctx.strokeStyle = ag;
+          ctx.stroke();
+
+          // Luminous leading chrome spark bead
+          const headX = Math.cos(endA) * arcR;
+          const headY = Math.sin(endA) * arcR;
+          const headR = safeR(7.5 * baseScale);
+          const hg = ctx.createRadialGradient(headX, headY, safeR(0.4), headX, headY, Math.max(0.401, headR));
+          hg.addColorStop(0, '#FFFFFF');
+          hg.addColorStop(0.4, crimson > 0.35 ? 'rgba(248,113,113,0.65)' : 'rgba(255,255,255,0.58)');
+          hg.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = hg;
+          ctx.beginPath();
+          ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+          ctx.fill();
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      // Celebratory shockwave bloom ring & silver ember burst
+      function drawShockwaveAndEmbers(cx, cy, baseScale, dt) {
+        if (anim.shockwaveActive) {
+          anim.shockwave += dt * 0.85;
+          if (anim.shockwave >= 1) {
+            anim.shockwave = 1;
+            anim.shockwaveActive = false;
+          } else {
+            const ease = 1 - Math.pow(1 - clamp01(anim.shockwave), 3);
+            const maxWaveR = Math.hypot(W, H) * 0.96;
+            const r1 = safeR(54 * baseScale + ease * maxWaveR);
+            const alpha1 = clamp01((1 - ease) * 0.82);
+
+            ctx.save();
+            try {
+              // Primary luminous monochrome shockwave ring
+              ctx.beginPath();
+              ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+              ctx.strokeStyle = 'rgba(245,245,252,' + alpha1.toFixed(3) + ')';
+              ctx.lineWidth = Math.max(1, (1 - ease) * 8.5 * baseScale);
+              ctx.shadowColor = 'rgba(255,255,255,0.85)';
+              ctx.shadowBlur = 22;
+              ctx.stroke();
+
+              // Secondary harmonic echo ring
+              const r2 = safeR(r1 * 0.78);
+              ctx.beginPath();
+              ctx.arc(cx, cy, r2, 0, Math.PI * 2);
+              ctx.strokeStyle = 'rgba(230,234,248,' + clamp01(alpha1 * 0.45).toFixed(3) + ')';
+              ctx.lineWidth = Math.max(0.7, (1 - ease) * 2.5 * baseScale);
+              ctx.shadowBlur = 8;
+              ctx.stroke();
+            } finally {
+              ctx.restore();
+            }
+          }
+        }
+
+        if (embers.length > 0) {
+          ctx.save();
+          try {
+            for (let i = embers.length - 1; i >= 0; i--) {
+              const e = embers[i];
+              e.dist += e.speed * dt * (0.35 + e.life * 0.65);
+              e.life -= e.decay * dt;
+              if (e.life <= 0) {
+                embers.splice(i, 1);
+                continue;
+              }
+              const ex = cx + Math.cos(e.angle) * e.dist;
+              const ey = cy + Math.sin(e.angle) * e.dist;
+              const ea = clamp01(e.life * 0.92);
+              ctx.beginPath();
+              ctx.arc(ex, ey, safeR(e.size * baseScale * (0.45 + 0.55 * e.life)), 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(248,248,255,' + ea.toFixed(3) + ')';
+              ctx.fill();
+            }
+          } finally {
+            ctx.restore();
+          }
+        }
+      }
+
+      function renderFrame(ts) {
+        try {
+          syncCanvasSize();
+          if (!ctx) return;
+
+          const curTs = Number.isFinite(ts) ? ts : nowMs();
+          let dt = anim.lastTs > 0 ? (curTs - anim.lastTs) / 1000 : 1 / 60;
+          if (!Number.isFinite(dt) || dt < 0 || dt > 0.12) dt = 1 / 60;
+          anim.lastTs = curTs;
+          anim.time += dt;
+
+          // Smooth state choreography targets
+          const isInstalling = state.view === 'installing';
+          const isComplete = state.view === 'complete' && state.mode !== 'uninstall';
+          const isUninstallTheme = state.mode === 'uninstall' || state.view === 'uninstall';
+
+          anim.smoothMouseX = lerp(anim.smoothMouseX, anim.mouseX, 1 - Math.exp(-dt * 6.5));
+          anim.smoothMouseY = lerp(anim.smoothMouseY, anim.mouseY, 1 - Math.exp(-dt * 6.5));
+          anim.displayProgress = lerp(anim.displayProgress, anim.targetProgress, 1 - Math.exp(-dt * 7.5));
+          anim.installingMix = lerp(anim.installingMix, isInstalling ? 1 : 0, 1 - Math.exp(-dt * 5.2));
+          anim.completeMix = lerp(anim.completeMix, isComplete ? 1 : 0, 1 - Math.exp(-dt * 4.5));
+          anim.crimsonMix = lerp(anim.crimsonMix, isUninstallTheme ? 1 : 0, 1 - Math.exp(-dt * 4.2));
+
+          if (isComplete) {
+            anim.checkReveal = clamp01(anim.checkReveal + dt * 2.1);
+          } else {
+            anim.checkReveal = lerp(anim.checkReveal, 0, 1 - Math.exp(-dt * 8));
+          }
+
+          const targetSpeed = isInstalling
+            ? (1.15 + anim.displayProgress * 3.4)
+            : (isComplete ? 0.68 : (isUninstallTheme ? -0.58 : 1.0));
+          anim.orbitSpeedMul = lerp(anim.orbitSpeedMul, targetSpeed, 1 - Math.exp(-dt * 4.5));
+          anim.ringPhase += dt * anim.orbitSpeedMul;
+          anim.yyRotation += dt * (0.24 + anim.installingMix * (0.65 + anim.displayProgress * 1.4)) * (isUninstallTheme ? -0.6 : 1);
+
+          // Zero-viewport safety bailout (balanced state, zero invalid geometry)
+          if (W < 2 || H < 2) {
+            ctx.clearRect(0, 0, Math.max(1, W), Math.max(1, H));
+            return;
+          }
+
+          ctx.clearRect(0, 0, W, H);
+
+          // Hero emblem center sits cleanly inside the Left Hero Showcase open stage
+          const baseScale = clamp(Math.min(W / 900, H / 580), 0.45, 2.2);
+          const parallaxX = (anim.smoothMouseX - 0.5) * 12 * baseScale;
+          const parallaxY = (anim.smoothMouseY - 0.5) * 9 * baseScale;
+          const cx = safeNum(W * 0.222 + parallaxX, W * 0.222);
+          const cy = safeNum(H * 0.345 + parallaxY, H * 0.345);
+          const breathe = 0.5 + 0.5 * Math.sin(anim.time * 1.65);
+
+          drawObsidianBackdrop(cx, cy, anim.crimsonMix);
+          drawCoreHaloAndCompass(cx, cy, baseScale, anim.crimsonMix, breathe);
+          drawParticlesAndFilaments(cx, cy, baseScale, anim.crimsonMix);
+          drawOrbitalRingsLayer(cx, cy, baseScale, anim.crimsonMix, false);
+          drawRadialProgressArc(cx, cy, baseScale, anim.crimsonMix);
+          drawKuroMedallion(cx, cy, baseScale, anim.crimsonMix);
+          drawOrbitalRingsLayer(cx, cy, baseScale, anim.crimsonMix, true);
+          drawShockwaveAndEmbers(cx, cy, baseScale, dt);
+        } catch (_) {
+          // Fail-safe: never stall UI interaction if a draw frame fails
+        }
+      }
+
+      let rafId = null;
+      function tick(ts) {
+        renderFrame(ts);
+        if (typeof requestAnimationFrame === 'function') {
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      // =======================================================================
+      // 5. UI STATE MANAGEMENT & INTERACTIONS
+      // =======================================================================
+      function cancelAutoLaunch() {
+        if (state.autoLaunchTimer !== null && typeof clearInterval === 'function') {
+          clearInterval(state.autoLaunchTimer);
+          state.autoLaunchTimer = null;
+        }
+        setClass(el.autoLaunchBar, 'show', false);
+      }
+
+      function updateHeroLiveBadge() {
+        if (state.view === 'installing') {
+          const pct = Math.round(clamp(state.progress, 0, 100));
+          const prefix = state.mode === 'uninstall' ? 'УДАЛЕНИЕ' : (state.isUpdate ? 'ОБНОВЛЕНИЕ' : 'УСТАНОВКА');
+          setText(el.heroLiveText, prefix + ' • ' + pct + '%');
+        } else if (state.view === 'complete') {
+          setText(el.heroLiveText, state.mode === 'uninstall' ? 'УДАЛЕНИЕ ЗАВЕРШЕНО' : 'ПРОВЕРЕНО SHA-256');
+        } else if (state.view === 'uninstall') {
+          setText(el.heroLiveText, 'РЕЖИМ УДАЛЕНИЯ');
+        } else if (state.view === 'error') {
+          setText(el.heroLiveText, 'ТРЕБУЕТСЯ ВНИМАНИЕ');
+        } else {
+          setText(el.heroLiveText, state.isUpdate ? 'ГОТОВ К ОБНОВЛЕНИЮ' : 'ГОТОВ К УСТАНОВКЕ');
+        }
+      }
+
+      function applyTheme() {
+        const theme = (state.mode === 'uninstall' || state.view === 'uninstall') ? 'uninstall' : 'install';
+        setAttr(el.shell, 'data-theme', theme);
+        setAttr(el.shell, 'data-view', state.view);
+
+        if (el.modePill) {
+          setClass(el.modePill, 'show', false);
+          setClass(el.modePill, 'update', false);
+          setClass(el.modePill, 'uninstall', false);
+          if (theme === 'uninstall') {
+            setText(el.modePill, 'Удаление');
+            setClass(el.modePill, 'uninstall', true);
+            setClass(el.modePill, 'show', true);
+          } else if (state.isUpdate) {
+            setText(el.modePill, 'Обновление');
+            setClass(el.modePill, 'update', true);
+            setClass(el.modePill, 'show', true);
+          }
+        }
+      }
+
+      function setView(nextView) {
+        if (nextView !== 'complete') cancelAutoLaunch();
+        const prevView = state.view;
+        state.view = nextView;
+
+        const views = {
+          welcome: el.viewWelcome,
+          installing: el.viewInstalling,
+          complete: el.viewComplete,
+          uninstall: el.viewUninstall,
+          error: el.viewError
+        };
+        const keys = Object.keys(views);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          setClass(views[k], 'active', k === nextView);
+        }
+
+        if (nextView === 'complete' && prevView !== 'complete' && state.mode !== 'uninstall') {
+          triggerCompleteCelebration();
+        }
+        applyTheme();
+        updateHeroLiveBadge();
+      }
+
+      function configureStepperLabels(isUninstall) {
+        if (!el.stepperList || typeof el.stepperList.querySelectorAll !== 'function') return;
+        const labels = isUninstall ? UNINSTALL_STEP_LABELS : INSTALL_STEP_LABELS;
+        const items = el.stepperList.querySelectorAll('.step-item');
+        for (let i = 0; i < items.length; i++) {
+          const lbl = typeof items[i].querySelector === 'function' ? items[i].querySelector('.step-label') : null;
+          if (lbl && labels[i]) setText(lbl, labels[i]);
+        }
+      }
+
+      function updateStepper(activeStep, isDoneAll) {
+        if (!el.stepperList || typeof el.stepperList.querySelectorAll !== 'function') return;
+        const items = el.stepperList.querySelectorAll('.step-item');
+        const total = items.length || 5;
+        const stepNum = clamp(Math.round(activeStep || 1), 1, total);
+
+        setText(el.installingChip, 'Шаг ' + stepNum + ' из ' + total);
+        for (let i = 0; i < items.length; i++) {
+          const idx = i + 1;
+          const done = isDoneAll || idx < stepNum;
+          const active = !isDoneAll && idx === stepNum;
+          setClass(items[i], 'done', done);
+          setClass(items[i], 'active', active);
+          const tag = typeof items[i].querySelector === 'function' ? items[i].querySelector('.step-tag') : null;
+          if (tag) {
+            setText(tag, done ? '✓' : ('0' + idx));
+          }
+        }
+      }
+
+      function stageLabelForPercent(pct) {
+        if (state.mode === 'uninstall') {
+          if (pct < 25) return 'Завершение процессов Kuro…';
+          if (pct < 65) return 'Удаление файлов и ярлыков…';
+          if (pct < 90) return 'Очистка регистрации Windows…';
+          return 'Финализация удаления…';
+        }
+        if (pct < 16) return 'Проверка системы и среды WebView2…';
+        if (pct < 68) return 'Распаковка ядра Kuro…';
+        if (pct < 84) return 'Проверка целостности SHA-256…';
+        if (pct < 96) return 'Ярлыки и регистрация в Windows…';
+        return 'Финализация установки…';
+      }
+
+      function updateProgressUI(payload) {
+        if (!payload) return;
+        const pct = clamp(Number(payload.percent) || 0, 0, 100);
+        state.progress = pct;
+        anim.targetProgress = pct / 100;
+
+        setText(el.progressPercent, Math.round(pct) + '%');
+        if (el.progressFill && el.progressFill.style) {
+          el.progressFill.style.width = pct.toFixed(1) + '%';
+          setClass(el.progressFill, 'has-glow', pct > 2 && pct < 100);
+        }
+
+        const totalBytes = Number(payload.totalBytes) || 0;
+        const writtenBytes = Number(payload.bytesWritten) || 0;
+        if (totalBytes > 0) {
+          setDisplay(el.progressBytes, true);
+          setText(el.progressBytes, formatBytesRu(writtenBytes) + ' / ' + formatBytesRu(totalBytes));
+        } else if (state.mode === 'uninstall') {
+          setDisplay(el.progressBytes, false);
+        } else {
+          const fallbackTotal = state.info.payloadSizeBytes || 23653376;
+          setDisplay(el.progressBytes, true);
+          setText(el.progressBytes, formatBytesRu((pct / 100) * fallbackTotal) + ' / ' + formatBytesRu(fallbackTotal));
+        }
+
+        if (payload.message) {
+          setText(el.progressMessage, payload.message);
+        } else {
+          setText(el.progressMessage, stageLabelForPercent(pct));
+        }
+
+        const stepNum = Number(payload.step) || Math.min(5, Math.max(1, Math.ceil((pct / 100) * 5) || 1));
+        updateStepper(stepNum, pct >= 100);
+        updateHeroLiveBadge();
+      }
+
+      function handleProgressEvent(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        updateProgressUI(payload);
+      }
+
+      function renderPathValidation() {
+        setText(el.installPathText, state.installDir);
+        setAttr(el.installPathText, 'title', state.installDir);
+        setClass(el.pathBox, 'invalid', !state.pathValid);
+
+        if (!state.pathValid) {
+          setClass(el.diskMeta, 'error', true);
+          setText(el.diskMeta, state.pathError || 'Выбранная папка недоступна для записи.');
+        } else {
+          setClass(el.diskMeta, 'error', false);
+          const freeText = state.info.freeSpaceBytes > 0 ? formatBytesRu(state.info.freeSpaceBytes) : '—';
+          const reqText = formatRequiredMb(state.info.payloadSizeBytes);
+          setText(el.diskMeta, 'Свободно: ' + freeText + ' • Требуется: ' + reqText);
+        }
+
+        if (el.btnStartInstall) {
+          el.btnStartInstall.disabled = !state.pathValid || state.isBusy;
+        }
+      }
+
+      function updateWelcomeHeading() {
+        const ver = state.info.version || '1.4.0';
+        setText(el.versionBadge, 'v' + ver);
+        setText(el.completeVersionBadge, 'v' + ver);
+
+        if (state.isUpdate) {
+          setText(el.welcomeTitle, 'Обновить Kuro до v' + ver);
+          setText(el.welcomeSubtitle, 'Настройки, закладки и профиль сохранятся полностью.');
+          setText(el.btnStartInstallLabel, 'Обновить Kuro');
+          setDisplay(el.updateChip, true, 'inline-flex');
+        } else {
+          setText(el.welcomeTitle, 'Установить Kuro');
+          setText(el.welcomeSubtitle, 'Быстрая офлайн-установка без фоновых сервисов и лишнего ПО.');
+          setText(el.btnStartInstallLabel, 'Установить Kuro');
+          setDisplay(el.updateChip, false);
+        }
+
+        setClass(el.runningNotice, 'show', Boolean(state.info.isKuroRunning));
+
+        if (state.info.webview2Version) {
+          setText(el.webviewTag, 'WebView2 ' + state.info.webview2Version + ' ✓');
+          setClass(el.webviewTag, 'ok', true);
+        } else {
+          setText(el.webviewTag, 'WebView2: системный');
+          setClass(el.webviewTag, 'ok', false);
+        }
+
+        applyTheme();
+        updateHeroLiveBadge();
+      }
+
+      function renderInstallerInfo(info) {
+        if (!info || typeof info !== 'object') return;
+        state.info = Object.assign({}, state.info, info);
+        state.mode = info.mode === 'uninstall' ? 'uninstall' : 'install';
+        state.isUpdate = Boolean(info.isUpdate);
+        state.installDir = (state.mode === 'uninstall' && info.existingInstallDir)
+          ? info.existingInstallDir
+          : (info.existingInstallDir || info.defaultInstallDir || state.installDir);
+
+        setText(el.uninstallDirText, state.installDir);
+        setAttr(el.uninstallDirText, 'title', state.installDir);
+
+        if (el.optTaskbarPin && typeof info.hasTaskbarPin === 'boolean') {
+          el.optTaskbarPin.checked = true;
+        }
+
+        updateWelcomeHeading();
+        renderPathValidation();
+
+        if (state.mode === 'uninstall') {
+          setView('uninstall');
+        } else {
+          setView('welcome');
+        }
+      }
+
+      function renderInstallComplete(result) {
+        state.installResult = result || {};
+        const ver = state.installResult.version || state.info.version || '1.4.0';
+        const dir = state.installResult.installDir || state.installDir;
+        const isUpd = Boolean(state.installResult.isUpdate || state.isUpdate);
+        const verified = state.installResult.sha256Verified !== false;
+
+        setText(el.completeShaBadge, verified ? 'SHA-256 ✓' : 'Проверка завершена');
+        setDisplay(el.completeShaBadge, true, 'inline-flex');
+        setText(el.completeVersionBadge, 'v' + ver);
+        setText(el.completeTitle, isUpd ? 'Kuro обновлён!' : 'Kuro готов к работе');
+        setText(
+          el.completeSubtitle,
+          isUpd
+            ? 'Новая версия установлена поверх текущей — все ваши данные на месте.'
+            : 'Файлы распакованы, целостность проверена, ярлыки настроены.'
+        );
+
+        setDisplay(el.completeSummaryCard, true, 'flex');
+        setDisplay(el.completeInstallActions, true, 'flex');
+        setDisplay(el.completeUninstallActions, false);
+
+        setText(el.completeDirText, dir);
+        setAttr(el.completeDirText, 'title', dir);
+        const wv = state.info.webview2Version ? ('WebView2 ' + state.info.webview2Version) : 'WebView2 готов';
+        setText(el.completeEnvText, 'Kuro ' + ver + ' • ' + wv);
+
+        const shortcuts = Array.isArray(state.installResult.shortcutsCreated)
+          ? state.installResult.shortcutsCreated
+          : [];
+        if (el.completeShortcutsPills && hasDocument) {
+          el.completeShortcutsPills.innerHTML = '';
+          const list = shortcuts.length > 0 ? shortcuts : ['Без дополнительных ярлыков'];
+          for (let i = 0; i < list.length; i++) {
+            const pill = document.createElement('span');
+            pill.className = 'mini-pill';
+            pill.textContent = String(list[i]);
+            el.completeShortcutsPills.appendChild(pill);
+          }
+        }
+        setDisplay(el.completeShortcutsRow, true, 'flex');
+
+        setView('complete');
+
+        // Respect "Запустить Kuro после установки" via non-intrusive 3s countdown
+        const shouldAutoLaunch = Boolean(el.optLaunchAfter && el.optLaunchAfter.checked);
+        if (shouldAutoLaunch && typeof setInterval === 'function') {
+          state.autoLaunchSeconds = 3;
+          setText(el.autoLaunchText, 'Автозапуск через 3с…');
+          setClass(el.autoLaunchBar, 'show', true);
+          state.autoLaunchTimer = setInterval(() => {
+            state.autoLaunchSeconds -= 1;
+            if (state.autoLaunchSeconds <= 0) {
+              cancelAutoLaunch();
+              launchInstalledKuro();
+            } else {
+              setText(el.autoLaunchText, 'Автозапуск через ' + state.autoLaunchSeconds + 'с…');
+            }
+          }, 1000);
+        }
+      }
+
+      function renderUninstallComplete(result) {
+        state.uninstallResult = result || {};
+        const kept = state.uninstallResult.keptUserData !== false;
+
+        setDisplay(el.completeShaBadge, false);
+        setText(el.completeTitle, 'Kuro удалён');
+        setText(
+          el.completeSubtitle,
+          kept
+            ? 'Приложение удалено. Ваши закладки, история и настройки профиля бережно сохранены.'
+            : 'Приложение и локальные данные профиля Kuro полностью удалены с этого компьютера.'
+        );
+        setDisplay(el.completeSummaryCard, false);
+        setDisplay(el.completeInstallActions, false);
+        setDisplay(el.completeUninstallActions, true, 'flex');
+        cancelAutoLaunch();
+        setView('complete');
+      }
+
+      function showErrorView(errMsg, opName) {
+        state.isBusy = false;
+        state.lastOperation = opName || state.lastOperation;
+        const msg = (errMsg && errMsg.message) ? errMsg.message : String(errMsg || 'Непредвиденная ошибка.');
+        setText(
+          el.errorTitle,
+          state.lastOperation === 'uninstall' ? 'Не удалось удалить Kuro' : 'Не удалось завершить установку'
+        );
+        setText(el.errorDetailText, msg);
+        setView('error');
+      }
+
+      async function validatePath(nextPath) {
+        try {
+          const res = await tauriInvoke('check_install_path', { path: nextPath });
+          if (res && typeof res === 'object') {
+            state.pathValid = Boolean(res.valid);
+            state.pathError = res.error ? String(res.error) : '';
+            if (res.normalizedPath) state.installDir = String(res.normalizedPath);
+            if (Number.isFinite(Number(res.freeSpaceBytes)) && Number(res.freeSpaceBytes) > 0) {
+              state.info.freeSpaceBytes = Number(res.freeSpaceBytes);
+            }
+            if (typeof res.isUpdate === 'boolean') {
+              state.isUpdate = res.isUpdate;
+            }
+          }
+        } catch (err) {
+          state.pathValid = false;
+          state.pathError = (err && err.message) ? err.message : String(err);
+        }
+        updateWelcomeHeading();
+        renderPathValidation();
+      }
+
+      async function handleBrowseDir() {
+        if (state.isBusy) return;
+        try {
+          const chosen = await tauriInvoke('browse_install_dir', { currentPath: state.installDir });
+          if (chosen && typeof chosen === 'string' && chosen.trim()) {
+            state.installDir = chosen.trim();
+            await validatePath(state.installDir);
+          }
+        } catch (_) {}
+      }
+
+      async function runInstallFlow() {
+        if (state.isBusy || !state.pathValid) return;
+        state.isBusy = true;
+        state.mode = 'install';
+        state.lastOperation = 'install';
+        state.progress = 0;
+        anim.targetProgress = 0;
+
+        configureStepperLabels(false);
+        setText(el.installingTitle, state.isUpdate ? 'Обновление Kuro' : 'Установка Kuro');
+        setText(el.installTargetShort, 'SHA-256');
+        updateProgressUI({
+          step: 1,
+          totalSteps: 5,
+          stage: 'preflight',
+          percent: 0,
+          bytesWritten: 0,
+          totalBytes: state.info.payloadSizeBytes || 23653376,
+          message: 'Проверка системы и среды WebView2…'
+        });
+        setView('installing');
+
+        const options = {
+          installDir: state.installDir,
+          createDesktopShortcut: Boolean(el.optDesktop && el.optDesktop.checked),
+          createStartMenuShortcut: Boolean(el.optStartMenu && el.optStartMenu.checked),
+          enableAutostart: Boolean(el.optAutostart && el.optAutostart.checked),
+          updateTaskbarPin: Boolean(el.optTaskbarPin && el.optTaskbarPin.checked),
+          registerWindowsApps: Boolean(el.optRegisterApps && el.optRegisterApps.checked)
+        };
+
+        try {
+          const res = await tauriInvoke('start_install', { options });
+          state.isBusy = false;
+          updateProgressUI({
+            step: 5,
+            totalSteps: 5,
+            stage: 'finalize',
+            percent: 100,
+            bytesWritten: state.info.payloadSizeBytes || 23653376,
+            totalBytes: state.info.payloadSizeBytes || 23653376,
+            message: 'Установка успешно завершена'
+          });
+          renderInstallComplete(res);
+        } catch (err) {
+          showErrorView(err, 'install');
+        }
+      }
+
+      async function runUninstallFlow() {
+        if (state.isBusy) return;
+        state.isBusy = true;
+        state.mode = 'uninstall';
+        state.lastOperation = 'uninstall';
+        state.progress = 0;
+        anim.targetProgress = 0;
+
+        configureStepperLabels(true);
+        setText(el.installingTitle, 'Удаление Kuro');
+        setText(el.installTargetShort, 'Очистка');
+        updateProgressUI({
+          step: 1,
+          totalSteps: 5,
+          stage: 'close',
+          percent: 0,
+          bytesWritten: 0,
+          totalBytes: 0,
+          message: 'Завершение процессов Kuro…'
+        });
+        setView('installing');
+
+        const options = {
+          installDir: state.installDir,
+          keepUserData: Boolean(el.optKeepUserData && el.optKeepUserData.checked)
+        };
+
+        try {
+          const res = await tauriInvoke('start_uninstall', { options });
+          state.isBusy = false;
+          updateProgressUI({
+            step: 5,
+            totalSteps: 5,
+            stage: 'finalize',
+            percent: 100,
+            bytesWritten: 0,
+            totalBytes: 0,
+            message: 'Удаление завершено'
+          });
+          renderUninstallComplete(res);
+        } catch (err) {
+          showErrorView(err, 'uninstall');
+        }
+      }
+
+      async function launchInstalledKuro() {
+        cancelAutoLaunch();
+        const exePath = (state.installResult && state.installResult.exePath)
+          ? state.installResult.exePath
+          : (state.installDir + '\\Kuro.exe');
+        try {
+          await tauriInvoke('launch_kuro', { exePath });
+        } catch (_) {}
+        try {
+          await tauriInvoke('window_close');
+        } catch (_) {}
+      }
+
+      function requestCloseWindow() {
+        if (state.isBusy) {
+          setClass(el.confirmCloseModal, 'show', true);
+          return;
+        }
+        cancelAutoLaunch();
+        Promise.resolve(tauriInvoke('window_close')).catch(() => {});
+      }
+
+      // =======================================================================
+      // 6. EVENT WIRING
+      // =======================================================================
+      on(el.topBar, 'mousedown', (e) => {
+        if (!e || e.button !== 0) return;
+        const target = e.target;
+        if (target && typeof target.closest === 'function' && target.closest('button')) return;
+        Promise.resolve(tauriInvoke('window_start_drag')).catch(() => {});
+      });
+
+      on(el.btnMinimize, 'click', () => {
+        Promise.resolve(tauriInvoke('window_minimize')).catch(() => {});
+      });
+
+      on(el.btnClose, 'click', requestCloseWindow);
+      on(el.btnCancelUninstall, 'click', requestCloseWindow);
+      on(el.btnCloseDone, 'click', requestCloseWindow);
+      on(el.btnCloseUninstallDone, 'click', requestCloseWindow);
+      on(el.btnErrorClose, 'click', requestCloseWindow);
+
+      on(el.btnConfirmKeep, 'click', () => {
+        setClass(el.confirmCloseModal, 'show', false);
+      });
+
+      on(el.btnConfirmForceClose, 'click', () => {
+        setClass(el.confirmCloseModal, 'show', false);
+        state.isBusy = false;
+        Promise.resolve(tauriInvoke('window_close')).catch(() => {});
+      });
+
+      on(el.btnBrowse, 'click', handleBrowseDir);
+
+      on(el.btnAdvancedToggle, 'click', () => {
+        if (!el.advancedWrap || !el.advancedWrap.classList) return;
+        const willOpen = !el.advancedWrap.classList.contains('open');
+        setClass(el.advancedWrap, 'open', willOpen);
+        setAttr(el.btnAdvancedToggle, 'aria-expanded', willOpen ? 'true' : 'false');
+      });
+
+      on(el.btnStartInstall, 'click', runInstallFlow);
+      on(el.btnStartUninstall, 'click', runUninstallFlow);
+
+      on(el.optKeepUserData, 'change', () => {
+        const keep = Boolean(el.optKeepUserData && el.optKeepUserData.checked);
+        setClass(el.uninstallDataWarn, 'show', !keep);
+      });
+
+      on(el.btnLaunchKuro, 'click', launchInstalledKuro);
+
+      on(el.btnOpenFolder, 'click', () => {
+        cancelAutoLaunch();
+        const dirPath = (state.installResult && state.installResult.installDir) || state.installDir;
+        Promise.resolve(tauriInvoke('open_install_folder', { dirPath })).catch(() => {});
+      });
+
+      on(el.btnDefaultApps, 'click', () => {
+        cancelAutoLaunch();
+        Promise.resolve(tauriInvoke('open_default_apps_settings')).catch(() => {});
+      });
+
+      on(el.btnCancelAutoLaunch, 'click', cancelAutoLaunch);
+
+      on(el.btnErrorRetry, 'click', () => {
+        if (state.lastOperation === 'uninstall') runUninstallFlow();
+        else runInstallFlow();
+      });
+
+      on(el.btnErrorBack, 'click', () => {
+        setView(state.mode === 'uninstall' ? 'uninstall' : 'welcome');
+      });
+
+      // Smooth cursor parallax & spotlight tracking across the obsidian chassis
+      on(hasWindow ? window : null, 'mousemove', (e) => {
+        if (!e || W <= 0 || H <= 0) return;
+        const nx = clamp01(e.clientX / W);
+        const ny = clamp01(e.clientY / H);
+        anim.mouseX = nx;
+        anim.mouseY = ny;
+        if (el.shell && el.shell.style && typeof el.shell.style.setProperty === 'function') {
+          el.shell.style.setProperty('--mx', (nx * 100).toFixed(1) + '%');
+          el.shell.style.setProperty('--my', (ny * 100).toFixed(1) + '%');
+        }
+      });
+
+      on(hasWindow ? window : null, 'resize', syncCanvasSize);
+
+      on(hasDocument ? document : null, 'keydown', (e) => {
+        if (!e) return;
+        if (e.key === 'Escape') {
+          if (el.confirmCloseModal && el.confirmCloseModal.classList && el.confirmCloseModal.classList.contains('show')) {
+            setClass(el.confirmCloseModal, 'show', false);
+          } else if (state.view === 'complete') {
+            cancelAutoLaunch();
+          }
+        }
+      });
+
+      // =======================================================================
+      // 7. HEADLESS QA TEST HOOK (Requested by @installer-qa)
+      // =======================================================================
+      if (hasWindow) {
+        window.__KURO_SETUP_TEST__ = {
+          setView(name) {
+            const allowed = ['welcome', 'installing', 'complete', 'uninstall', 'error'];
+            const next = allowed.indexOf(name) >= 0 ? name : 'welcome';
+            if (next === 'uninstall') {
+              state.mode = 'uninstall';
+            } else if (next === 'welcome' || next === 'complete') {
+              state.mode = 'install';
+            }
+            setView(next);
+            return state.view;
+          },
+          setProgress(pct) {
+            const p = clamp(Number(pct) || 0, 0, 100);
+            updateProgressUI({
+              percent: p,
+              step: Math.min(5, Math.max(1, Math.ceil((p / 100) * 5) || 1)),
+              totalSteps: 5,
+              stage: p < 16 ? 'preflight' : (p < 68 ? 'extract' : (p < 84 ? 'verify' : (p < 96 ? 'shortcuts' : 'finalize'))),
+              bytesWritten: Math.round((p / 100) * (state.info.payloadSizeBytes || 23653376)),
+              totalBytes: state.info.payloadSizeBytes || 23653376,
+              message: stageLabelForPercent(p)
+            });
+            return state.progress;
+          },
+          getState() {
+            return {
+              view: state.view,
+              mode: state.mode,
+              progress: state.progress,
+              displayProgress: Math.round(anim.displayProgress * 100),
+              isUpdate: Boolean(state.isUpdate),
+              shockwaveActive: Boolean(anim.shockwaveActive),
+              checkReveal: anim.checkReveal,
+              width: W,
+              height: H
+            };
+          }
+        };
+      }
+
+      // =======================================================================
+      // 8. BOOTSTRAP & ZERO-FLASH WINDOW REVEAL
+      // =======================================================================
+      syncCanvasSize();
+      renderFrame(nowMs());
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(tick);
+      }
+
+      // Subscribe to Tauri install-progress events
+      if (hasWindow && window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.listen === 'function') {
+        Promise.resolve(
+          window.__TAURI__.event.listen('install-progress', (event) => {
+            handleProgressEvent(event && event.payload ? event.payload : event);
+          })
+        ).catch(() => {});
+      }
+
+      // Fetch real installer metadata
+      Promise.resolve(tauriInvoke('get_installer_info'))
+        .then((info) => {
+          if (info) renderInstallerInfo(info);
+        })
+        .catch(() => {});
+
+      // Reveal native window strictly after initial obsidian frame paints (zero white flash)
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setClass(el.shell, 'is-mounted', true);
+            Promise.resolve(tauriInvoke('window_ready')).catch(() => {});
+          });
+        });
+      } else {
+        setClass(el.shell, 'is-mounted', true);
+        Promise.resolve(tauriInvoke('window_ready')).catch(() => {});
+      }
+    })();
+  </script>
+</body>
+</html>

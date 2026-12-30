@@ -41,7 +41,11 @@ pub fn validate_navigation_url(raw: &str) -> Result<(), String> {
     }
 
     let lower = trimmed.to_lowercase();
-    if lower == "kuro://newtab" || lower == "about:blank" {
+    if lower == "kuro://newtab"
+        || lower == "about:blank"
+        || lower.starts_with("about:blank#")
+        || lower.starts_with("about:blank?")
+    {
         return Ok(());
     }
 
@@ -90,11 +94,65 @@ pub fn validate_navigation_url(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Validates URLs observed inside WebView2 navigation and popup callbacks (`on_navigation`,
+/// `on_new_window`, `open_or_navigate_site`). In addition to top-level `http`/`https`/`about:blank`,
+/// this permits safe browser-internal video/iframe/player URLs (`about:srcdoc`, `blob:https://...`,
+/// `blob:http://...`) while still blocking `javascript:`, `data:`, `file:`, Windows shell handlers,
+/// and control-character obfuscation.
+pub fn validate_webview_navigation_url(raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > MAX_URL_LEN {
+        return Err("URL превышает безопасный лимит длины (8192 символа)".into());
+    }
+    if trimmed.bytes().any(|b| b <= 0x1F || b == 0x7F) {
+        return Err("Обнаружены запрещённые управляющие символы в URL".into());
+    }
+
+    let lower = trimmed.to_lowercase();
+    if lower == "kuro://newtab"
+        || lower == "about:blank"
+        || lower.starts_with("about:blank#")
+        || lower.starts_with("about:blank?")
+        || lower == "about:srcdoc"
+    {
+        return Ok(());
+    }
+
+    if let Some(inner) = trimmed
+        .strip_prefix("blob:")
+        .or_else(|| trimmed.strip_prefix("BLOB:"))
+        .or_else(|| {
+            if lower.starts_with("blob:") {
+                Some(&trimmed[5..])
+            } else {
+                None
+            }
+        })
+    {
+        if let Ok(parsed_inner) = Url::parse(inner) {
+            let s = parsed_inner.scheme();
+            if (s == "http" || s == "https")
+                && parsed_inner.host_str().is_some_and(|h| !h.is_empty())
+            {
+                return Ok(());
+            }
+        }
+        return Err("Разрешены только blob:-ресурсы для http/https-источников".into());
+    }
+
+    validate_navigation_url(trimmed)
+}
+
 /// Returns true if a hostname belongs to loopback / local LAN (exempt from forced HTTPS upgrade).
 pub fn is_local_host(host: &str) -> bool {
     let h = host.trim().to_lowercase();
     h == "localhost"
         || h == "127.0.0.1"
+        || h.starts_with("127.")
+        || h == "0.0.0.0"
         || h == "::1"
         || h == "[::1]"
         || h.ends_with(".local")
@@ -316,110 +374,70 @@ pub fn validate_screenshot_path(path: &str, must_exist: bool) -> Result<PathBuf,
     Ok(target_canon)
 }
 
-/// Generates the Anti-Fingerprinting, WebRTC Leak Protection & Anti-Tracker init script
-/// injected into every child web tab when Kuro Privacy Shield or Lockdown Mode is active.
-pub fn build_privacy_shield_script(privacy_shield: bool, lockdown: bool) -> String {
-    if !privacy_shield && !lockdown {
+/// Generates the WebRTC Lockdown Protection init script injected into child web tabs
+/// ONLY when explicit Lockdown Mode is active.
+/// Normal Privacy Shield relies on clean WebView2 network-level AdBlock/tracker blocking
+/// (`adblock_engine.rs`) + HTTPS-Only upgrades without monkey-patching `navigator.webdriver`,
+/// `navigator` own-properties, or `CanvasRenderingContext2D.prototype.getImageData` (which
+/// breaks video/DRM players and triggers fingerprint-masking / bot false positives).
+pub fn build_privacy_shield_script(_privacy_shield: bool, lockdown: bool) -> String {
+    if !lockdown {
         return String::new();
     }
-    format!(
-        r#"(function () {{
-  if (window.__kuroPrivacyShieldApplied) return;
-  window.__kuroPrivacyShieldApplied = true;
-  const LOCKDOWN = {lockdown};
+    r#"(function () {
+  if (window.__kuroLockdownRtcApplied) return;
+  window.__kuroLockdownRtcApplied = true;
 
-  // 1. Privacy Signals (GPC + DNT) & Anti-Automation Masking
-  try {{
-    Object.defineProperty(navigator, 'globalPrivacyControl', {{ get: () => true, configurable: true }});
-    Object.defineProperty(navigator, 'doNotTrack', {{ get: () => '1', configurable: true }});
-    Object.defineProperty(navigator, 'webdriver', {{ get: () => false, configurable: true }});
-  }} catch (_) {{}}
-
-  // 2. WebRTC Local-IP Leak Protection (prevents real LAN IP leaking through VPN/Proxy)
-  try {{
-    const isPrivateCandidate = (cand) => {{
+  // Lockdown WebRTC Local-IP Leak Protection (relay-only + strips private LAN ICE candidates)
+  try {
+    const isPrivateCandidate = (cand) => {
       if (!cand) return false;
       const s = String(cand);
-      return /\b(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|fc[0-9a-f]{{2}}:|fe80:|[0-9a-f-]{{20,}}\.local)\b/i.test(s)
+      return /\b(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|fc[0-9a-f]{2}:|fe80:|[0-9a-f-]{20,}\.local)\b/i.test(s)
         || /\btyp\s+host\b/i.test(s);
-    }};
-    const wrapRTC = (OrigRTC) => {{
+    };
+    const wrapRTC = (OrigRTC) => {
       if (typeof OrigRTC !== 'function') return OrigRTC;
-      const WrappedRTC = function (cfg, constraints) {{
-        const safeCfg = Object.assign({{}}, cfg || {{}});
-        if (LOCKDOWN) {{
-          safeCfg.iceTransportPolicy = 'relay';
-        }}
+      const WrappedRTC = function (cfg, constraints) {
+        const safeCfg = Object.assign({}, cfg || {});
+        safeCfg.iceTransportPolicy = 'relay';
         const pc = new OrigRTC(safeCfg, constraints);
         const origAddListener = pc.addEventListener.bind(pc);
-        pc.addEventListener = function (type, listener, opts) {{
-          if (type === 'icecandidate' && typeof listener === 'function') {{
-            return origAddListener(type, function (ev) {{
+        pc.addEventListener = function (type, listener, opts) {
+          if (type === 'icecandidate' && typeof listener === 'function') {
+            return origAddListener(type, function (ev) {
               if (ev && ev.candidate && isPrivateCandidate(ev.candidate.candidate)) return;
               return listener.call(this, ev);
-            }}, opts);
-          }}
+            }, opts);
+          }
           return origAddListener(type, listener, opts);
-        }};
-        try {{
+        };
+        try {
           const desc = Object.getOwnPropertyDescriptor(OrigRTC.prototype, 'onicecandidate');
-          if (desc && desc.set) {{
-            Object.defineProperty(pc, 'onicecandidate', {{
+          if (desc && desc.set) {
+            Object.defineProperty(pc, 'onicecandidate', {
               configurable: true,
               get: () => desc.get ? desc.get.call(pc) : null,
-              set: (fn) => {{
-                if (typeof fn !== 'function') {{ desc.set.call(pc, fn); return; }}
-                desc.set.call(pc, function (ev) {{
+              set: (fn) => {
+                if (typeof fn !== 'function') { desc.set.call(pc, fn); return; }
+                desc.set.call(pc, function (ev) {
                   if (ev && ev.candidate && isPrivateCandidate(ev.candidate.candidate)) return;
                   return fn.call(this, ev);
-                }});
-              }}
-            }});
-          }}
-        }} catch (_) {{}}
+                });
+              }
+            });
+          }
+        } catch (_) {}
         return pc;
-      }};
+      };
       WrappedRTC.prototype = OrigRTC.prototype;
-      try {{ Object.setPrototypeOf(WrappedRTC, OrigRTC); }} catch (_) {{}}
+      try { Object.setPrototypeOf(WrappedRTC, OrigRTC); } catch (_) {}
       return WrappedRTC;
-    }};
+    };
     if (window.RTCPeerConnection) window.RTCPeerConnection = wrapRTC(window.RTCPeerConnection);
     if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = wrapRTC(window.webkitRTCPeerConnection);
-  }} catch (_) {{}}
-
-  // 3. Session-consistent subtle Canvas Fingerprint Noise (±1 LSB on readback only)
-  try {{
-    const seed = (Math.floor(Math.random() * 251) + 1) | 0;
-    const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
-    CanvasRenderingContext2D.prototype.getImageData = function (sx, sy, sw, sh) {{
-      const img = origGetImageData.apply(this, arguments);
-      if (img && img.data && img.data.length >= 16 && sw <= 600 && sh <= 600) {{
-        const idx = (seed % Math.max(1, (img.data.length >> 2))) * 4;
-        if (img.data[idx + 3] > 0) {{
-          img.data[idx] = img.data[idx] ^ 1;
-        }}
-      }}
-      return img;
-    }};
-  }} catch (_) {{}}
-
-  // 4. Tracker Beacon Guard
-  try {{
-    if (typeof navigator.sendBeacon === 'function') {{
-      const origBeacon = navigator.sendBeacon.bind(navigator);
-      const TRACKER_RX = /(doubleclick|google-analytics|googletagmanager|mc\.yandex|facebook\.com\/tr|pixel|telemetry|metrics|sentry\.io|hotjar|mixpanel|amplitude)/i;
-      navigator.sendBeacon = function (url, data) {{
-        try {{
-          const u = String(url || '');
-          if (LOCKDOWN || TRACKER_RX.test(u)) return true;
-        }} catch (_) {{}}
-        return origBeacon(url, data);
-      }};
-    }}
-  }} catch (_) {{}}
-}})();"#,
-        lockdown = if lockdown { "true" } else { "false" }
-    )
+  } catch (_) {}
+})();"#.to_string()
 }
 
 #[cfg(test)]
@@ -431,6 +449,7 @@ mod tests {
         assert!(validate_navigation_url("https://github.com/tauri-apps").is_ok());
         assert!(validate_navigation_url("kuro://newtab").is_ok());
         assert!(validate_navigation_url("about:blank").is_ok());
+        assert!(validate_navigation_url("about:blank#player").is_ok());
         assert!(validate_navigation_url("javascript:alert(1)").is_err());
         assert!(validate_navigation_url("JAVASCRIPT:void(0)").is_err());
         assert!(validate_navigation_url("java\tscript:alert(1)").is_err());
@@ -442,6 +461,30 @@ mod tests {
         assert!(validate_navigation_url("search-ms:query=test").is_err());
         assert!(validate_navigation_url("data:text/html,<script>alert(1)</script>").is_err());
         assert!(validate_navigation_url("https://ok.com\r\nX-Evil: 1").is_err());
+    }
+
+    #[test]
+    fn webview_navigation_allows_about_blank_srcdoc_and_http_blobs_only() {
+        assert!(validate_webview_navigation_url("about:blank").is_ok());
+        assert!(validate_webview_navigation_url("about:blank#blocked").is_ok());
+        assert!(validate_webview_navigation_url("about:srcdoc").is_ok());
+        assert!(validate_webview_navigation_url("blob:https://cdn.example.com/1234-5678").is_ok());
+        assert!(validate_webview_navigation_url("blob:http://localhost:8080/video").is_ok());
+        assert!(validate_webview_navigation_url("blob:javascript:alert(1)").is_err());
+        assert!(validate_webview_navigation_url("blob:file:///C:/Windows/win.ini").is_err());
+        assert!(validate_webview_navigation_url("javascript:alert(1)").is_err());
+        assert!(validate_webview_navigation_url("data:text/html,<script>alert(1)</script>").is_err());
+        assert!(validate_webview_navigation_url("file:///C:/Windows/System32/cmd.exe").is_err());
+    }
+
+    #[test]
+    fn privacy_shield_does_not_tamper_with_navigator_or_canvas() {
+        assert!(build_privacy_shield_script(true, false).is_empty());
+        assert!(build_privacy_shield_script(false, false).is_empty());
+        let lock = build_privacy_shield_script(true, true);
+        assert!(lock.contains("iceTransportPolicy"));
+        assert!(!lock.contains("webdriver"));
+        assert!(!lock.contains("getImageData"));
     }
 
     #[test]
@@ -462,6 +505,21 @@ mod tests {
             upgrade_to_https_if_needed("http://192.168.1.10/", true),
             "http://192.168.1.10/"
         );
+        assert_eq!(
+            upgrade_to_https_if_needed("http://127.0.0.2:8080/api", true),
+            "http://127.0.0.2:8080/api"
+        );
+        assert_eq!(
+            upgrade_to_https_if_needed("http://0.0.0.0:8000/", true),
+            "http://0.0.0.0:8000/"
+        );
+        assert!(is_local_host("127.0.0.1"));
+        assert!(is_local_host("127.1.2.3"));
+        assert!(is_local_host("0.0.0.0"));
+        assert!(is_local_host("[::1]"));
+        assert!(is_local_host("172.16.0.1"));
+        assert!(!is_local_host("172.32.0.1"));
+        assert!(!is_local_host("example.com"));
         assert_eq!(
             upgrade_to_https_if_needed("http://example.com/", false),
             "http://example.com/"

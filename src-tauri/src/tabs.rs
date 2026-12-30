@@ -23,18 +23,26 @@ pub const TOP_BAR_HEIGHT: f64 = 58.0;
 pub const DRAWER_WIDTH_INSET: f64 = 344.0;
 pub const FIND_BAR_HEIGHT: f64 = 48.0;
 
-/// Unified memory-optimized WebView2 Chromium flags shared identically by EVERY WebView2 in Kuro
-/// (chrome, child tabs, secondary/incognito windows, downloads popup) to cap renderer process count,
-/// tighten V8 heaps, disable Edge bloat features, and keep total browser RAM dramatically lower.
+/// Unified ultra-lean WebView2 Chromium flags shared identically by EVERY WebView2 in Kuro
+/// (chrome, child tabs, secondary/incognito windows, downloads popup, desktop splash) targeting
+/// 100–300 MB total RAM: forces lightweight ANGLE D3D11 instead of 400+ MB D3D12/SkiaGraphite
+/// commit pools, caps GPU tile & shader memory, uses 1 raster thread, caps V8 heap with
+/// `--optimize-for-size`, disables BackForwardCache/Prerender2/Edge bloat, and limits renderers.
 pub const KURO_WEBVIEW2_ARGS: &str = concat!(
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,msImplicitSignIn,PreloadMediaEngagementData,OptimizationHints,Translate ",
-    "--renderer-process-limit=3 ",
-    "--js-flags=--max-old-space-size=384 ",
-    "--disk-cache-size=67108864 ",
-    "--media-cache-size=33554432 ",
+    "--use-angle=d3d11 ",
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,msEdgeSidebarV2,msImplicitSignIn,PreloadMediaEngagementData,OptimizationHints,Translate,SkiaGraphite,BackForwardCache,Prerender2,MediaRouter ",
+    "--force-gpu-mem-available-mb=64 ",
+    "--gpu-program-cache-size-kb=4096 ",
+    "--disable-gpu-shader-disk-cache ",
+    "--num-raster-threads=1 ",
+    "--renderer-process-limit=2 ",
+    "--js-flags=\"--max-old-space-size=192 --optimize-for-size\" ",
+    "--disk-cache-size=26214400 ",
+    "--media-cache-size=12582912 ",
     "--disable-background-networking ",
     "--disable-component-update ",
-    "--disable-domain-reliability"
+    "--disable-domain-reliability ",
+    "--disable-sync"
 );
 
 pub fn release_visible_tab_label(label: &str) {
@@ -243,6 +251,24 @@ struct ProcessMemoryCountersEx {
 
 #[cfg(windows)]
 #[repr(C)]
+struct ProcessMemoryCountersEx2 {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+    private_usage: usize,
+    private_working_set_size: usize,
+    shared_commit_usage: u64,
+}
+
+#[cfg(windows)]
+#[repr(C)]
 struct SystemTimeWin {
     year: u16,
     month: u16,
@@ -257,6 +283,7 @@ struct SystemTimeWin {
 #[derive(Serialize, Clone, Debug, Default)]
 pub struct LiveMemoryStats {
     pub total_private_mb: f64,
+    pub commit_mb: f64,
     pub host_mb: f64,
     pub webview_mb: f64,
     pub process_count: usize,
@@ -275,8 +302,47 @@ fn round_mb(bytes: u64) -> f64 {
     ((bytes as f64 / (1024.0 * 1024.0)) * 10.0).round() / 10.0
 }
 
+/// Returns `(private_working_set_bytes, private_commit_bytes)` matching Windows Task Manager.
 #[cfg(windows)]
-fn query_handle_memory_bytes(handle: isize) -> Option<u64> {
+fn query_handle_memory_bytes(handle: isize) -> Option<(u64, u64)> {
+    let mut c2 = ProcessMemoryCountersEx2 {
+        cb: std::mem::size_of::<ProcessMemoryCountersEx2>() as u32,
+        page_fault_count: 0,
+        peak_working_set_size: 0,
+        working_set_size: 0,
+        quota_peak_paged_pool_usage: 0,
+        quota_paged_pool_usage: 0,
+        quota_peak_non_paged_pool_usage: 0,
+        quota_non_paged_pool_usage: 0,
+        pagefile_usage: 0,
+        peak_pagefile_usage: 0,
+        private_usage: 0,
+        private_working_set_size: 0,
+        shared_commit_usage: 0,
+    };
+    let ok2 = unsafe {
+        K32GetProcessMemoryInfo(
+            handle,
+            (&mut c2 as *mut ProcessMemoryCountersEx2).cast::<ProcessMemoryCountersEx>(),
+            std::mem::size_of::<ProcessMemoryCountersEx2>() as u32,
+        )
+    };
+    if ok2 != 0 {
+        let pws = if c2.private_working_set_size > 0 {
+            c2.private_working_set_size as u64
+        } else if c2.working_set_size > 0 {
+            c2.working_set_size as u64
+        } else {
+            c2.private_usage as u64
+        };
+        let commit = if c2.private_usage > 0 {
+            c2.private_usage as u64
+        } else {
+            pws
+        };
+        return Some((pws, commit));
+    }
+
     let mut counters = ProcessMemoryCountersEx {
         cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
         page_fault_count: 0,
@@ -300,16 +366,21 @@ fn query_handle_memory_bytes(handle: isize) -> Option<u64> {
     if ok == 0 {
         return None;
     }
-    let bytes = if counters.private_usage > 0 {
+    let ws = if counters.working_set_size > 0 {
+        counters.working_set_size as u64
+    } else {
+        counters.private_usage as u64
+    };
+    let commit = if counters.private_usage > 0 {
         counters.private_usage as u64
     } else {
-        counters.working_set_size as u64
+        ws
     };
-    Some(bytes)
+    Some((ws, commit))
 }
 
 #[cfg(windows)]
-fn query_pid_memory_bytes(pid: u32) -> Option<u64> {
+fn query_pid_memory_bytes(pid: u32) -> Option<(u64, u64)> {
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const PROCESS_VM_READ: u32 = 0x0010;
     if pid == std::process::id() {
@@ -329,90 +400,100 @@ fn query_pid_memory_bytes(pid: u32) -> Option<u64> {
     bytes
 }
 
-/// Fast, native Win32 Toolhelp32 + `GetProcessMemoryInfo` (`PROCESS_MEMORY_COUNTERS_EX`) sampler
-/// measuring Kuro's Rust host process + all of its `msedgewebview2.exe` child processes (< 1ms,
-/// zero PowerShell / external process spawning).
+#[cfg(windows)]
+fn collect_webview_child_pids() -> Vec<u32> {
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const INVALID_HANDLE_VALUE: isize = -1;
+
+    let my_pid = std::process::id();
+    let mut entries: Vec<(u32, u32, String)> = Vec::new();
+    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snap != INVALID_HANDLE_VALUE && snap != 0 {
+        let mut pe = ProcessEntry32W {
+            dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
+            cnt_usage: 0,
+            th32_process_id: 0,
+            th32_default_heap_id: 0,
+            th32_module_id: 0,
+            cnt_threads: 0,
+            th32_parent_process_id: 0,
+            pc_pri_class_base: 0,
+            dw_flags: 0,
+            sz_exe_file: [0u16; 260],
+        };
+        if unsafe { Process32FirstW(snap, &mut pe) } != 0 {
+            loop {
+                let nul_pos = pe
+                    .sz_exe_file
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(pe.sz_exe_file.len());
+                let exe_name =
+                    String::from_utf16_lossy(&pe.sz_exe_file[..nul_pos]).to_ascii_lowercase();
+                entries.push((pe.th32_process_id, pe.th32_parent_process_id, exe_name));
+                pe.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+                if unsafe { Process32NextW(snap, &mut pe) } == 0 {
+                    break;
+                }
+            }
+        }
+        unsafe {
+            let _ = CloseHandle(snap);
+        }
+    }
+
+    let mut tree_pids: HashSet<u32> = HashSet::new();
+    let mut webview_pids: Vec<u32> = Vec::new();
+    tree_pids.insert(my_pid);
+
+    for _ in 0..12 {
+        let mut added = false;
+        for (pid, ppid, exe_name) in &entries {
+            if *pid != 0
+                && tree_pids.contains(ppid)
+                && !tree_pids.contains(pid)
+                && exe_name == "msedgewebview2.exe"
+            {
+                tree_pids.insert(*pid);
+                webview_pids.push(*pid);
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    webview_pids
+}
+
+/// Fast, native Win32 Toolhelp32 + `GetProcessMemoryInfo` (`PROCESS_MEMORY_COUNTERS_EX2`) sampler
+/// measuring exact Task Manager Private Working Set (and Private Commit) across Kuro's Rust host
+/// + all of its `msedgewebview2.exe` child processes (< 1ms, zero external process spawning).
 pub fn collect_live_memory_stats(active_tabs: usize, sleeping_tabs: usize) -> LiveMemoryStats {
     #[cfg(windows)]
     {
-        const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
-        const INVALID_HANDLE_VALUE: isize = -1;
-
         let my_pid = std::process::id();
-        let host_bytes = query_pid_memory_bytes(my_pid).unwrap_or(0);
+        let (host_pws, host_commit) = query_pid_memory_bytes(my_pid).unwrap_or((0, 0));
+        let webview_pids = collect_webview_child_pids();
 
-        let mut entries: Vec<(u32, u32, String)> = Vec::new();
-        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if snap != INVALID_HANDLE_VALUE && snap != 0 {
-            let mut pe = ProcessEntry32W {
-                dw_size: std::mem::size_of::<ProcessEntry32W>() as u32,
-                cnt_usage: 0,
-                th32_process_id: 0,
-                th32_default_heap_id: 0,
-                th32_module_id: 0,
-                cnt_threads: 0,
-                th32_parent_process_id: 0,
-                pc_pri_class_base: 0,
-                dw_flags: 0,
-                sz_exe_file: [0u16; 260],
-            };
-            if unsafe { Process32FirstW(snap, &mut pe) } != 0 {
-                loop {
-                    let nul_pos = pe
-                        .sz_exe_file
-                        .iter()
-                        .position(|&c| c == 0)
-                        .unwrap_or(pe.sz_exe_file.len());
-                    let exe_name = String::from_utf16_lossy(&pe.sz_exe_file[..nul_pos])
-                        .to_ascii_lowercase();
-                    entries.push((pe.th32_process_id, pe.th32_parent_process_id, exe_name));
-                    pe.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
-                    if unsafe { Process32NextW(snap, &mut pe) } == 0 {
-                        break;
-                    }
-                }
-            }
-            unsafe {
-                let _ = CloseHandle(snap);
-            }
-        }
-
-        let mut tree_pids: HashSet<u32> = HashSet::new();
-        let mut webview_pids: HashSet<u32> = HashSet::new();
-        tree_pids.insert(my_pid);
-
-        for _ in 0..12 {
-            let mut added = false;
-            for (pid, ppid, exe_name) in &entries {
-                if *pid != 0
-                    && tree_pids.contains(ppid)
-                    && !tree_pids.contains(pid)
-                    && exe_name == "msedgewebview2.exe"
-                {
-                    tree_pids.insert(*pid);
-                    webview_pids.insert(*pid);
-                    added = true;
-                }
-            }
-            if !added {
-                break;
-            }
-        }
-
-        let mut webview_bytes: u64 = 0;
+        let mut webview_pws: u64 = 0;
+        let mut webview_commit: u64 = 0;
         let mut webview_count: usize = 0;
         for pid in webview_pids {
-            if let Some(b) = query_pid_memory_bytes(pid) {
-                webview_bytes = webview_bytes.saturating_add(b);
+            if let Some((pws, commit)) = query_pid_memory_bytes(pid) {
+                webview_pws = webview_pws.saturating_add(pws);
+                webview_commit = webview_commit.saturating_add(commit);
                 webview_count += 1;
             }
         }
 
-        let total_bytes = host_bytes.saturating_add(webview_bytes);
+        let total_pws = host_pws.saturating_add(webview_pws);
+        let total_commit = host_commit.saturating_add(webview_commit);
         LiveMemoryStats {
-            total_private_mb: round_mb(total_bytes),
-            host_mb: round_mb(host_bytes),
-            webview_mb: round_mb(webview_bytes),
+            total_private_mb: round_mb(total_pws),
+            commit_mb: round_mb(total_commit),
+            host_mb: round_mb(host_pws),
+            webview_mb: round_mb(webview_pws),
             process_count: 1 + webview_count,
             active_tabs,
             sleeping_tabs,
@@ -422,6 +503,7 @@ pub fn collect_live_memory_stats(active_tabs: usize, sleeping_tabs: usize) -> Li
     {
         LiveMemoryStats {
             total_private_mb: 0.0,
+            commit_mb: 0.0,
             host_mb: 0.0,
             webview_mb: 0.0,
             process_count: 1,
@@ -624,6 +706,110 @@ pub async fn capture_webview_png(wv: &Webview) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Script executed inside a child WebView2 to toggle Picture-in-Picture (PiP) on the best video.
+pub const PIP_TOGGLE_SCRIPT: &str = r#"(() => {
+  try {
+    if (document.pictureInPictureElement) {
+      document.exitPictureInPicture().catch(() => {});
+      return 'exited';
+    }
+    const videos = [];
+    const collect = (root) => {
+      if (!root) return;
+      try {
+        root.querySelectorAll('video').forEach((v) => videos.push(v));
+        root.querySelectorAll('*').forEach((el) => {
+          if (el.shadowRoot) collect(el.shadowRoot);
+        });
+      } catch (_) {}
+    };
+    collect(document);
+    if (!videos.length) return 'no-video';
+    const scored = videos
+      .filter((v) => v && v.readyState >= 1)
+      .map((v) => {
+        const r = v.getBoundingClientRect();
+        const area = Math.max(0, r.width) * Math.max(0, r.height);
+        const playing = !v.paused && !v.ended ? 1 : 0;
+        return { v, score: playing * 1e9 + area + (v.readyState * 1000) };
+      })
+      .sort((a, b) => b.score - a.score);
+    const target = (scored[0] && scored[0].v) || videos[0];
+    if (!target || typeof target.requestPictureInPicture !== 'function') return 'unsupported';
+    try { target.disablePictureInPicture = false; target.removeAttribute('disablepictureinpicture'); } catch (_) {}
+    const p = target.requestPictureInPicture();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    return 'entered';
+  } catch (e) {
+    return 'error';
+  }
+})()"#;
+
+/// Executes a short JS snippet returning a JSON string result inside a child WebView2.
+async fn eval_webview_string_result(wv: &Webview, script: &'static str) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use webview2_com::ExecuteScriptCompletedHandler;
+        use windows_core::HSTRING;
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
+        let tx_cell = Arc::new(Mutex::new(Some(tx)));
+        let tx_dispatch = tx_cell.clone();
+
+        let dispatch_res = wv.with_webview(move |platform_wv| {
+            let controller = platform_wv.controller();
+            let Ok(core_wv) = (unsafe { controller.CoreWebView2() }) else {
+                if let Ok(mut g) = tx_dispatch.lock() {
+                    if let Some(s) = g.take() {
+                        let _ = s.send(Err("WebView2 недоступен".into()));
+                    }
+                }
+                return;
+            };
+            let script_h = HSTRING::from(script);
+            let tx_cb = tx_dispatch.clone();
+            let handler = ExecuteScriptCompletedHandler::create(Box::new(move |hr, res_str| {
+                let out = if hr.is_ok() {
+                    let parsed = serde_json::from_str::<String>(res_str.trim())
+                        .unwrap_or_else(|_| res_str.trim().trim_matches('"').to_string());
+                    Ok(parsed)
+                } else {
+                    Err("Ошибка выполнения скрипта медиа".into())
+                };
+                if let Ok(mut g) = tx_cb.lock() {
+                    if let Some(s) = g.take() {
+                        let _ = s.send(out);
+                    }
+                }
+                Ok(())
+            }));
+            let _ = unsafe { core_wv.ExecuteScript(&script_h, &handler) };
+        });
+
+        if let Err(e) = dispatch_res {
+            if let Ok(mut g) = tx_cell.lock() {
+                let _ = g.take();
+            }
+            return Err(e.to_string());
+        }
+
+        match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
+            Ok(Ok(res)) => res,
+            Ok(Err(_)) => Err("Канал медиа-команды закрыт".into()),
+            Err(_) => Err("Превышено время ожидания медиа-команды".into()),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (wv, script);
+        Err("Медиа-управление поддерживается только на Windows".into())
+    }
+}
+
+pub async fn toggle_webview_pip(wv: &Webview) -> Result<String, String> {
+    eval_webview_string_result(wv, PIP_TOGGLE_SCRIPT).await
+}
+
 /// Toggles Kuro's safe sanitized Monochrome Reader Mode overlay in a child WebView2
 /// and returns `true` if Reader Mode is now active, or `false` if closed.
 pub async fn toggle_webview_reader_mode(wv: &Webview) -> Result<bool, String> {
@@ -684,11 +870,501 @@ pub async fn toggle_webview_reader_mode(wv: &Webview) -> Result<bool, String> {
     }
 }
 
-/// Asks Windows to trim unused resident pages from Kuro's own Rust host process cleanly.
+/// Asks Windows Memory Manager to trim unused resident pages across Kuro's Rust host
+/// AND every child `msedgewebview2.exe` process (browser, GPU, renderer, network, storage),
+/// safely releasing standby pages and keeping live RAM within the 100–300 MB target.
 pub fn trim_rust_working_set() {
     #[cfg(windows)]
-    unsafe {
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    {
+        const PROCESS_SET_QUOTA: u32 = 0x0100;
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+        unsafe {
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        }
+        for pid in collect_webview_child_pids() {
+            let h = unsafe {
+                OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+            };
+            if h != 0 {
+                unsafe {
+                    let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
+                    let _ = CloseHandle(h);
+                }
+            }
+        }
+    }
+}
+
+/// Suppresses Chromium's duplicate default XBUTTON1/XBUTTON2 action inside child WebView2
+/// tabs so Kuro's unified Win32 Mouse4/Mouse5 handler performs exactly one Chrome-identical
+/// Back/Forward step (including clean Back -> New Tab -> Forward transitions).
+pub const CHILD_MOUSE_NAV_GUARD_SCRIPT: &str = r#"(() => {
+  if (window.__kuroMouseNavGuard) return;
+  window.__kuroMouseNavGuard = true;
+  const blockSideDefault = (e) => {
+    if (e && (e.button === 3 || e.button === 4)) {
+      e.preventDefault();
+    }
+  };
+  window.addEventListener('mousedown', blockSideDefault, true);
+  window.addEventListener('mouseup', blockSideDefault, true);
+  window.addEventListener('auxclick', blockSideDefault, true);
+})();"#;
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct WinPoint {
+    x: i32,
+    y: i32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct RawInputDevice {
+    us_usage_page: u16,
+    us_usage: u16,
+    dw_flags: u32,
+    hwnd_target: isize,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct RawInputHeader {
+    dw_type: u32,
+    dw_size: u32,
+    h_device: isize,
+    w_param: usize,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct RawMouse {
+    us_flags: u16,
+    _pad: u16,
+    us_button_flags: u16,
+    us_button_data: u16,
+    ul_raw_buttons: u32,
+    l_last_x: i32,
+    l_last_y: i32,
+    ul_extra_information: u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct RawInputMouse {
+    header: RawInputHeader,
+    mouse: RawMouse,
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterRawInputDevices(
+        p_raw_input_devices: *const RawInputDevice,
+        ui_num_devices: u32,
+        cb_size: u32,
+    ) -> i32;
+    fn GetRawInputData(
+        h_raw_input: isize,
+        ui_command: u32,
+        p_data: *mut core::ffi::c_void,
+        pcb_size: *mut u32,
+        cb_size_header: u32,
+    ) -> u32;
+    fn GetForegroundWindow() -> isize;
+    fn GetAncestor(hwnd: isize, ga_flags: u32) -> isize;
+    fn GetCursorPos(lp_point: *mut WinPoint) -> i32;
+    fn GetWindowRect(hwnd: isize, lp_rect: *mut WinRect) -> i32;
+    fn WindowFromPoint(point: WinPoint) -> isize;
+}
+
+#[cfg(windows)]
+#[link(name = "comctl32")]
+extern "system" {
+    fn SetWindowSubclass(
+        hwnd: isize,
+        pfn_subclass: unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize,
+        uid_subclass: usize,
+        dw_ref_data: usize,
+    ) -> i32;
+    fn DefSubclassProc(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn RemoveWindowSubclass(
+        hwnd: isize,
+        pfn_subclass: unsafe extern "system" fn(isize, u32, usize, isize, usize, usize) -> isize,
+        uid_subclass: usize,
+    ) -> i32;
+}
+
+/// Decodes Win32 Raw Input mouse side-button **release (UP)** flags (`RI_MOUSE_BUTTON_4_UP` /
+/// `RI_MOUSE_BUTTON_5_UP`) so `WM_INPUT`, `WM_XBUTTONUP`, `WM_APPCOMMAND`, and chrome `mouseup`
+/// all align on button release (Chrome-identical) and deduplicate within `<5ms` even when a
+/// side button is held down for >= 160ms.
+pub fn decode_raw_mouse_side_action(us_button_flags: u16) -> Option<&'static str> {
+    const RI_MOUSE_BUTTON_4_UP: u16 = 0x0080;
+    const RI_MOUSE_BUTTON_5_UP: u16 = 0x0200;
+    if (us_button_flags & RI_MOUSE_BUTTON_4_UP) != 0 {
+        Some("back")
+    } else if (us_button_flags & RI_MOUSE_BUTTON_5_UP) != 0 {
+        Some("forward")
+    } else {
+        None
+    }
+}
+
+pub fn decode_appcommand_nav_action(lparam: isize) -> Option<&'static str> {
+    const APPCOMMAND_BROWSER_BACKWARD: u16 = 1;
+    const APPCOMMAND_BROWSER_FORWARD: u16 = 2;
+    const APPCOMMAND_BROWSER_REFRESH: u16 = 3;
+    let cmd = (((lparam as usize) >> 16) & 0x0FFF) as u16;
+    match cmd {
+        APPCOMMAND_BROWSER_BACKWARD => Some("back"),
+        APPCOMMAND_BROWSER_FORWARD => Some("forward"),
+        APPCOMMAND_BROWSER_REFRESH => Some("reload"),
+        _ => None,
+    }
+}
+
+pub fn decode_xbutton_nav_action(wparam: usize) -> Option<&'static str> {
+    const XBUTTON1: u16 = 0x0001;
+    const XBUTTON2: u16 = 0x0002;
+    let btn = ((wparam >> 16) & 0xFFFF) as u16;
+    match btn {
+        XBUTTON1 => Some("back"),
+        XBUTTON2 => Some("forward"),
+        _ => None,
+    }
+}
+
+/// Pure, deterministic Mouse4/Mouse5 deduplication state shared across `WM_INPUT` (UP),
+/// `WM_XBUTTONUP`, and `WM_APPCOMMAND`:
+/// - All mouse side-button sources fire on button release (UP) and deduplicate cleanly within 160ms.
+/// - Per-action timestamps ensure rapid Back -> Forward is never swallowed.
+#[derive(Default, Debug)]
+pub struct MouseNavDedup {
+    last_emit_ms: [Option<u64>; 3],
+}
+
+impl MouseNavDedup {
+    const DEDUP_WINDOW_MS: u64 = 160;
+
+    fn action_slot(action: &str) -> Option<usize> {
+        match action {
+            "back" => Some(0),
+            "forward" => Some(1),
+            "reload" => Some(2),
+            _ => None,
+        }
+    }
+
+    pub fn try_emit(&mut self, action: &'static str, now_ms: u64) -> Option<&'static str> {
+        let slot = Self::action_slot(action)?;
+        if let Some(prev) = self.last_emit_ms[slot] {
+            if now_ms.saturating_sub(prev) < Self::DEDUP_WINDOW_MS {
+                return None;
+            }
+        }
+        self.last_emit_ms[slot] = Some(now_ms);
+        Some(action)
+    }
+
+    pub fn on_raw_input(
+        &mut self,
+        us_button_flags: u16,
+        inside_fg_window: bool,
+        now_ms: u64,
+    ) -> Option<&'static str> {
+        if !inside_fg_window {
+            return None;
+        }
+        let act = decode_raw_mouse_side_action(us_button_flags)?;
+        self.try_emit(act, now_ms)
+    }
+
+    pub fn on_xbutton_up(&mut self, wparam: usize, now_ms: u64) -> Option<&'static str> {
+        let act = decode_xbutton_nav_action(wparam)?;
+        self.try_emit(act, now_ms)
+    }
+
+    pub fn on_appcommand(&mut self, lparam: isize, now_ms: u64) -> Option<&'static str> {
+        let act = decode_appcommand_nav_action(lparam)?;
+        self.try_emit(act, now_ms)
+    }
+}
+
+#[cfg(windows)]
+struct MouseNavContext {
+    app: AppHandle,
+    window_label: String,
+    chrome_label: String,
+    dedup: Mutex<MouseNavDedup>,
+}
+
+#[cfg(windows)]
+const KURO_MOUSE_SUBCLASS_ID: usize = 0x4B55_524F; // 'KURO'
+
+#[cfg(windows)]
+fn emit_mouse_nav(ctx: &MouseNavContext, action: &'static str) {
+    let _ = ctx.app.emit_to(
+        &ctx.chrome_label,
+        "kuro-shortcut",
+        ShortcutPayload {
+            action: action.to_string(),
+        },
+    );
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn kuro_mouse_nav_subclass_proc(
+    hwnd: isize,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+    _uid: usize,
+    dw_ref_data: usize,
+) -> isize {
+    const WM_NCDESTROY: u32 = 0x0082;
+    const WM_INPUT: u32 = 0x00FF;
+    const WM_XBUTTONDOWN: u32 = 0x020B;
+    const WM_XBUTTONUP: u32 = 0x020C;
+    const WM_EXITSIZEMOVE: u32 = 0x0232;
+    const WM_APPCOMMAND: u32 = 0x0319;
+    const RID_INPUT: u32 = 0x1000_0003;
+    const RIM_TYPEMOUSE: u32 = 0;
+    const GA_ROOT: u32 = 2;
+    const GA_ROOTOWNER: u32 = 3;
+
+    if msg == WM_NCDESTROY {
+        let _ = RemoveWindowSubclass(hwnd, kuro_mouse_nav_subclass_proc, KURO_MOUSE_SUBCLASS_ID);
+        if dw_ref_data != 0 {
+            let _ = Box::from_raw(dw_ref_data as *mut MouseNavContext);
+        }
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
+
+    if dw_ref_data != 0 {
+        let ctx = &*(dw_ref_data as *const MouseNavContext);
+        match msg {
+            WM_INPUT => {
+                // Only emit when THIS Kuro window (or its owned child WebView2) is foreground,
+                // the cursor is physically inside THIS Kuro window's bounds (multi-monitor safe),
+                // AND the topmost window under the cursor belongs to THIS Kuro window (so an
+                // Always-On-Top PiP window or overlapping popup never navigates Kuro underneath).
+                let fg = GetForegroundWindow();
+                let is_fg = fg != 0
+                    && (fg == hwnd
+                        || GetAncestor(fg, GA_ROOT) == hwnd
+                        || GetAncestor(fg, GA_ROOTOWNER) == hwnd);
+                if is_fg {
+                    let mut pt = WinPoint { x: 0, y: 0 };
+                    let mut rc = WinRect {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    if GetCursorPos(&mut pt) != 0
+                        && GetWindowRect(hwnd, &mut rc) != 0
+                        && pt.x >= rc.left
+                        && pt.x < rc.right
+                        && pt.y >= rc.top
+                        && pt.y < rc.bottom
+                    {
+                        let wfp = WindowFromPoint(pt);
+                        let top_belongs_here =
+                            wfp == 0 || wfp == hwnd || GetAncestor(wfp, GA_ROOT) == hwnd;
+                        if top_belongs_here {
+                            let mut raw = std::mem::zeroed::<RawInputMouse>();
+                            let mut size = std::mem::size_of::<RawInputMouse>() as u32;
+                            let copied = GetRawInputData(
+                                lparam,
+                                RID_INPUT,
+                                (&mut raw as *mut RawInputMouse).cast::<core::ffi::c_void>(),
+                                &mut size,
+                                std::mem::size_of::<RawInputHeader>() as u32,
+                            );
+                            if copied != u32::MAX
+                                && copied >= std::mem::size_of::<RawInputMouse>() as u32
+                                && raw.header.dw_type == RIM_TYPEMOUSE
+                            {
+                                let act = ctx.dedup.lock().ok().and_then(|mut g| {
+                                    g.on_raw_input(raw.mouse.us_button_flags, true, now_millis())
+                                });
+                                if let Some(a) = act {
+                                    emit_mouse_nav(ctx, a);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            WM_XBUTTONDOWN => {
+                if decode_xbutton_nav_action(wparam).is_some() {
+                    return 1;
+                }
+            }
+            WM_XBUTTONUP => {
+                if decode_xbutton_nav_action(wparam).is_some() {
+                    let act = ctx
+                        .dedup
+                        .lock()
+                        .ok()
+                        .and_then(|mut g| g.on_xbutton_up(wparam, now_millis()));
+                    if let Some(a) = act {
+                        emit_mouse_nav(ctx, a);
+                    }
+                    return 1;
+                }
+            }
+            WM_EXITSIZEMOVE => {
+                crate::handle_window_exit_size_move(&ctx.app, &ctx.window_label);
+            }
+            WM_APPCOMMAND => {
+                if decode_appcommand_nav_action(lparam).is_some() {
+                    let act = ctx
+                        .dedup
+                        .lock()
+                        .ok()
+                        .and_then(|mut g| g.on_appcommand(lparam, now_millis()));
+                    if let Some(a) = act {
+                        emit_mouse_nav(ctx, a);
+                    }
+                    return 1;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(windows)]
+pub fn register_window_raw_mouse_target(win: &tauri::Window) {
+    const HID_USAGE_PAGE_GENERIC: u16 = 0x01;
+    const HID_USAGE_GENERIC_MOUSE: u16 = 0x02;
+    const RIDEV_INPUTSINK: u32 = 0x0000_0100;
+
+    if let Ok(hwnd) = win.hwnd() {
+        let rid = RawInputDevice {
+            us_usage_page: HID_USAGE_PAGE_GENERIC,
+            us_usage: HID_USAGE_GENERIC_MOUSE,
+            dw_flags: RIDEV_INPUTSINK,
+            hwnd_target: hwnd.0 as isize,
+        };
+        unsafe {
+            let _ = RegisterRawInputDevices(
+                &rid,
+                1,
+                std::mem::size_of::<RawInputDevice>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn register_window_raw_mouse_target(_win: &tauri::Window) {}
+
+/// Returns true while the physical primary mouse button (VK_LBUTTON) is currently pressed.
+pub fn is_lbutton_down() -> bool {
+    #[cfg(windows)]
+    {
+        const VK_LBUTTON: i32 = 0x01;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetAsyncKeyState(vkey: i32) -> i16;
+        }
+        ((unsafe { GetAsyncKeyState(VK_LBUTTON) }) as u16 & 0x8000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Hands off a live native 144Hz Win32 window drag (`WM_NCLBUTTONDOWN` + `HTCAPTION`) to `win`
+/// when the user is still holding down the left mouse button (used for Chrome-identical live tab
+/// tear-off and 1-tab window dragging). Returns `true` if drag handoff was posted.
+pub fn start_native_drag_if_lbutton_down(win: &tauri::Window) -> bool {
+    #[cfg(windows)]
+    {
+        if !is_lbutton_down() {
+            return false;
+        }
+        const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+        const HTCAPTION: usize = 2;
+        #[link(name = "user32")]
+        extern "system" {
+            fn ReleaseCapture() -> i32;
+            fn SetForegroundWindow(hwnd: isize) -> i32;
+            fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
+        }
+        if let Ok(hwnd) = win.hwnd() {
+            let h = hwnd.0 as isize;
+            let mut pt = WinPoint { x: 0, y: 0 };
+            unsafe {
+                let _ = ReleaseCapture();
+                let _ = SetForegroundWindow(h);
+                let _ = GetCursorPos(&mut pt);
+                let lp = (((pt.y as i16) as u16 as u32) << 16) | ((pt.x as i16) as u16 as u32);
+                let _ = PostMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, lp as isize);
+            }
+            return true;
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = win;
+        false
+    }
+}
+
+/// Installs Kuro's Chrome-identical Mouse4 (Back) / Mouse5 (Forward) Win32 window subclass
+/// on a top-level Tauri window so side buttons work everywhere (child WebView2 tabs, iframes,
+/// videos, New Tab, Top Bar, secondary/incognito windows) without leaking into other apps.
+pub fn attach_window_mouse_nav(app: &AppHandle, win: &tauri::Window, chrome_label: String) {
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = win.hwnd() {
+            let hwnd_val = hwnd.0 as isize;
+            let ctx = Box::new(MouseNavContext {
+                app: app.clone(),
+                window_label: win.label().to_string(),
+                chrome_label,
+                dedup: Mutex::new(MouseNavDedup::default()),
+            });
+            let ptr = Box::into_raw(ctx) as usize;
+            let ok = unsafe {
+                SetWindowSubclass(
+                    hwnd_val,
+                    kuro_mouse_nav_subclass_proc,
+                    KURO_MOUSE_SUBCLASS_ID,
+                    ptr,
+                )
+            };
+            if ok == 0 {
+                unsafe {
+                    let _ = Box::from_raw(ptr as *mut MouseNavContext);
+                }
+            } else {
+                register_window_raw_mouse_target(win);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, win, chrome_label);
     }
 }
 
@@ -720,6 +1396,8 @@ pub struct TabMeta {
     pub soft_suspended: bool,
     pub muted: bool,
     pub zoom: f64,
+    #[serde(skip)]
+    pub last_zoom_domain: Option<String>,
     pub last_history_url: String,
     pub last_active_at: i64,
 }
@@ -785,6 +1463,15 @@ pub struct LayoutSnapshot {
     pub tabs: Vec<(u32, String, bool)>,
 }
 
+#[derive(Clone, Debug)]
+pub struct ArmedDockTab {
+    pub url: String,
+    pub title: String,
+    pub favicon: String,
+    pub muted: bool,
+    pub pinned: bool,
+}
+
 pub struct WindowTabs {
     pub window_label: String,
     pub chrome_label: String,
@@ -797,6 +1484,8 @@ pub struct WindowTabs {
     pub frame_inset: f64,
     pub last_maximized: Option<bool>,
     pub was_maximized_before_fs: bool,
+    pub is_minimized: bool,
+    pub armed_dock_tab: Option<ArmedDockTab>,
 }
 
 impl WindowTabs {
@@ -819,6 +1508,8 @@ impl WindowTabs {
             frame_inset: 0.0,
             last_maximized: None,
             was_maximized_before_fs: false,
+            is_minimized: false,
+            armed_dock_tab: None,
         }
     }
 
@@ -897,6 +1588,16 @@ pub fn normalize_url(raw: &str) -> String {
         || s.eq_ignore_ascii_case("kuro.browser")
     {
         return "kuro://newtab".to_string();
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower == "about:blank"
+        || lower.starts_with("about:blank#")
+        || lower.starts_with("about:blank?")
+    {
+        return format!("about:blank{}", &s["about:blank".len()..]);
+    }
+    if lower.starts_with("blob:http://") || lower.starts_with("blob:https://") {
+        return s.to_string();
     }
     if (s.len() >= 7 && s[..7].eq_ignore_ascii_case("http://"))
         || (s.len() >= 8 && s[..8].eq_ignore_ascii_case("https://"))
@@ -1218,6 +1919,31 @@ fn is_auth_or_popup_url(url: &Url) -> bool {
         || path.contains("/signin")
 }
 
+/// Returns true for `about:blank` (including fragments/queries) and `blob:http(s)://...` popups.
+/// Video players, streaming embeds, print previews, and dynamic OAuth flows call
+/// `const w = window.open('about:blank')` (or `window.open('')`) and immediately write
+/// `w.location.href = videoUrl` or `w.document.write(...)` — they REQUIRE a live opener-linked
+/// popup window (`NewWindowResponse::Allow`), otherwise `window.open` returns `null` and fails.
+pub fn is_blank_or_blob_popup_url(url: &Url) -> bool {
+    let raw = url.as_str();
+    let lower = raw.to_ascii_lowercase();
+    if lower == "about:blank"
+        || lower.starts_with("about:blank#")
+        || lower.starts_with("about:blank?")
+    {
+        return true;
+    }
+    if url.scheme().eq_ignore_ascii_case("blob") {
+        let inner = &raw[5..];
+        if let Ok(parsed_inner) = Url::parse(inner) {
+            let s = parsed_inner.scheme();
+            return (s == "http" || s == "https")
+                && parsed_inner.host_str().is_some_and(|h| !h.is_empty());
+        }
+    }
+    false
+}
+
 pub fn is_likely_download_url(url: &Url) -> bool {
     let path = url.path().to_lowercase();
     let query = url.query().unwrap_or("").to_lowercase();
@@ -1252,7 +1978,7 @@ pub fn open_or_navigate_site(
     zoom: f64,
     navigate_existing: bool,
 ) -> Result<(), String> {
-    hardening::validate_navigation_url(url_str)?;
+    hardening::validate_webview_navigation_url(url_str)?;
     let st_ref = app.state::<AppState>();
     let enforce_https = st_ref.https_only.load(Ordering::Relaxed)
         || st_ref.lockdown_mode.load(Ordering::Relaxed);
@@ -1326,7 +2052,7 @@ pub fn open_or_navigate_site(
         .incognito(is_incognito)
         .on_navigation(move |nav_url| {
             let url_s = nav_url.to_string();
-            if let Err(reason) = hardening::validate_navigation_url(&url_s) {
+            if let Err(reason) = hardening::validate_webview_navigation_url(&url_s) {
                 if let Ok(conn) = nav_app.state::<AppState>().db.lock() {
                     storage::log_security_event(
                         &conn,
@@ -1336,6 +2062,9 @@ pub fn open_or_navigate_site(
                     );
                 }
                 return false;
+            }
+            if url_s.eq_ignore_ascii_case("about:srcdoc") {
+                return true;
             }
             if let Ok(mut mgr) = nav_app.state::<AppState>().tabs.lock() {
                 if let Some(ws) = mgr.windows.get_mut(&nav_win) {
@@ -1409,10 +2138,10 @@ pub fn open_or_navigate_site(
             if let Ok(mut mgr) = load_app.state::<AppState>().tabs.lock() {
                 if let Some(ws) = mgr.windows.get_mut(&load_win) {
                     if let Some(t) = ws.tabs.get_mut(&tab_id) {
-                        let prev_dom = storage::extract_domain_from_url(&t.url);
                         let next_dom = storage::extract_domain_from_url(&loaded_url);
-                        if !is_started && next_dom.is_some() && next_dom != prev_dom {
+                        if !is_started && next_dom.is_some() && next_dom != t.last_zoom_domain {
                             domain_changed_for_zoom = true;
+                            t.last_zoom_domain = next_dom;
                         }
                         if !loaded_url.is_empty() && !loaded_url.starts_with("about:") {
                             t.url = loaded_url.clone();
@@ -1478,7 +2207,7 @@ pub fn open_or_navigate_site(
             );
         })
         .on_new_window(move |url, _features| {
-            if let Err(reason) = hardening::validate_navigation_url(url.as_str()) {
+            if let Err(reason) = hardening::validate_webview_navigation_url(url.as_str()) {
                 if let Ok(conn) = new_win_app.state::<AppState>().db.lock() {
                     storage::log_security_event(
                         &conn,
@@ -1489,9 +2218,11 @@ pub fn open_or_navigate_site(
                 }
                 return NewWindowResponse::Deny;
             }
-            // Only allow native opener-linked popups for known OAuth sign-in flows;
-            // route all other popups into hooked Kuro tabs so AdBlock/Shield/Download hooks always apply.
-            if is_auth_or_popup_url(&url) {
+            // Allow native opener-linked popups for OAuth sign-in flows, `about:blank`
+            // (used by video players / embeds that open `about:blank` and then set
+            // `w.location.href` or `w.document.write`), and `blob:http(s)` media/PDF popouts;
+            // route regular target="_blank" web links into hooked Kuro tabs.
+            if is_auth_or_popup_url(&url) || is_blank_or_blob_popup_url(&url) {
                 return NewWindowResponse::Allow;
             }
             // Download links with target="_blank" must NEVER spawn a blank new tab:
@@ -1512,10 +2243,12 @@ pub fn open_or_navigate_site(
             NewWindowResponse::Deny
         });
 
-    builder = builder.initialization_script(theme_inject::build_theme_init_script(
-        mono_google,
-        force_dark,
-    ));
+    builder = builder
+        .initialization_script(CHILD_MOUSE_NAV_GUARD_SCRIPT)
+        .initialization_script(theme_inject::build_theme_init_script(
+            mono_google,
+            force_dark,
+        ));
 
     let shield_js = hardening::build_privacy_shield_script(privacy_shield, lockdown_mode);
     if !shield_js.is_empty() {
@@ -2323,6 +3056,12 @@ fn attach_webview2_hooks(
                     return Ok(());
                 } else if vk == 0x74 && !ctrl && !alt {
                     Some("reload".into())
+                } else if vk == 0xA6 && !ctrl && !alt {
+                    Some("back".into())
+                } else if vk == 0xA7 && !ctrl && !alt {
+                    Some("forward".into())
+                } else if vk == 0xA8 && !ctrl && !alt {
+                    Some("reload".into())
                 } else if alt && !ctrl && vk == 0x25 {
                     Some("back".into())
                 } else if alt && !ctrl && vk == 0x27 {
@@ -2476,11 +3215,27 @@ mod tests {
         assert_eq!(ws.chrome_label, "chrome-window-1");
         let inc = mgr.get_or_init_window("incognito-1");
         assert!(inc.is_incognito);
-        assert!(KURO_WEBVIEW2_ARGS.contains("--renderer-process-limit=3"));
-        assert!(KURO_WEBVIEW2_ARGS.contains("--max-old-space-size=384"));
+        assert!(KURO_WEBVIEW2_ARGS.contains("--renderer-process-limit=2"));
+        assert!(KURO_WEBVIEW2_ARGS.contains("--max-old-space-size=192"));
+        assert!(KURO_WEBVIEW2_ARGS.contains("--use-angle=d3d11"));
+        assert!(KURO_WEBVIEW2_ARGS.contains("--force-gpu-mem-available-mb=64"));
         assert!(is_likely_download_url(
             &Url::parse("https://nodejs.org/dist/v26.15.1/node-v26.15.1-x64.msi").unwrap()
         ));
+        // about:blank & blob:http(s) must never become Google searches and must keep opener-linked popups
+        assert_eq!(normalize_url("about:blank"), "about:blank");
+        assert_eq!(normalize_url("ABOUT:BLANK#player"), "about:blank#player");
+        assert_eq!(
+            normalize_url("blob:https://video.example.com/abc-123"),
+            "blob:https://video.example.com/abc-123"
+        );
+        assert!(is_blank_or_blob_popup_url(&Url::parse("about:blank").unwrap()));
+        assert!(is_blank_or_blob_popup_url(&Url::parse("about:blank#video").unwrap()));
+        assert!(is_blank_or_blob_popup_url(
+            &Url::parse("blob:https://player.example.com/550e8400").unwrap()
+        ));
+        assert!(!is_blank_or_blob_popup_url(&Url::parse("https://example.com").unwrap()));
+        assert!(!is_blank_or_blob_popup_url(&Url::parse("blob:file:///C:/x").unwrap()));
         assert!(is_likely_download_url(
             &Url::parse("https://github.com/org/repo/releases/download/v1.0/app.exe").unwrap()
         ));
@@ -2499,6 +3254,7 @@ mod tests {
         {
             assert!(stats.host_mb > 0.0);
             assert!(stats.total_private_mb >= stats.host_mb);
+            assert!(stats.commit_mb >= stats.host_mb);
         }
     }
 
@@ -2520,5 +3276,150 @@ mod tests {
         assert!(theme_inject::READER_MODE_TOGGLE_SCRIPT.contains("kuro-reader-overlay"));
         assert!(theme_inject::READER_MODE_TOGGLE_SCRIPT.contains("Режим чтения"));
         assert!(!theme_inject::READER_MODE_TOGGLE_SCRIPT.contains("innerHTML"));
+    }
+
+    #[test]
+    fn mouse_side_buttons_decode_back_and_forward_cleanly() {
+        // Raw input triggers strictly on UP flags (0x0080 / 0x0200); DOWN flags return None
+        assert_eq!(decode_raw_mouse_side_action(0x0080), Some("back"));
+        assert_eq!(decode_raw_mouse_side_action(0x0200), Some("forward"));
+        assert_eq!(decode_raw_mouse_side_action(0x0040), None);
+        assert_eq!(decode_raw_mouse_side_action(0x0100), None);
+        assert_eq!(decode_raw_mouse_side_action(0x0001), None);
+        assert_eq!(decode_raw_mouse_side_action(0x0000), None);
+        // Combined flags with other mouse buttons still decode UP cleanly
+        assert_eq!(decode_raw_mouse_side_action(0x0080 | 0x0002), Some("back"));
+        assert_eq!(decode_raw_mouse_side_action(0x0200 | 0x0001), Some("forward"));
+
+        // WM_APPCOMMAND decodes across standard & mouse/key device bits (including FAPPCOMMAND_MOUSE 0x8000)
+        assert_eq!(decode_appcommand_nav_action((1isize) << 16), Some("back"));
+        assert_eq!(decode_appcommand_nav_action((2isize) << 16), Some("forward"));
+        assert_eq!(decode_appcommand_nav_action((3isize) << 16), Some("reload"));
+        assert_eq!(
+            decode_appcommand_nav_action(((0x8000u32 | 1u32) as i32 as isize) << 16),
+            Some("back")
+        );
+        assert_eq!(
+            decode_appcommand_nav_action(((0x8000u32 | 2u32) as i32 as isize) << 16),
+            Some("forward")
+        );
+        assert_eq!(decode_appcommand_nav_action((9isize) << 16), None);
+        assert_eq!(decode_appcommand_nav_action(0), None);
+
+        // WM_XBUTTONUP / WM_XBUTTONDOWN high-word decoding (preserving low-word modifier flags)
+        assert_eq!(decode_xbutton_nav_action(1usize << 16), Some("back"));
+        assert_eq!(decode_xbutton_nav_action((1usize << 16) | 0x0008), Some("back"));
+        assert_eq!(decode_xbutton_nav_action(2usize << 16), Some("forward"));
+        assert_eq!(decode_xbutton_nav_action((2usize << 16) | 0x0004), Some("forward"));
+        assert_eq!(decode_xbutton_nav_action(3usize << 16), None);
+        assert_eq!(decode_xbutton_nav_action(0), None);
+
+        // MouseNavDedup: hold >= 500ms + release emits exactly once across WM_INPUT + WM_XBUTTONUP + WM_APPCOMMAND
+        let mut dedup = MouseNavDedup::default();
+        assert_eq!(dedup.on_raw_input(0x0040, true, 1000), None); // DOWN ignored
+        assert_eq!(dedup.on_raw_input(0x0080, true, 1500), Some("back")); // UP emits once
+        assert_eq!(dedup.on_xbutton_up(1usize << 16, 1502), None); // deduplicated
+        assert_eq!(dedup.on_appcommand(((0x8000u32 | 1u32) as i32 as isize) << 16, 1504), None);
+
+        // Rapid Back -> Forward (different actions) is NOT swallowed
+        assert_eq!(dedup.on_raw_input(0x0200, true, 1550), Some("forward"));
+        // Duplicate Forward within 160ms IS swallowed
+        assert_eq!(dedup.on_xbutton_up(2usize << 16, 1600), None);
+        // After 160ms cooldown, next click emits cleanly
+        assert_eq!(dedup.on_raw_input(0x0080, true, 1700), Some("back"));
+        // Out-of-window raw UP never emits
+        assert_eq!(dedup.on_raw_input(0x0080, false, 2000), None);
+
+        assert!(CHILD_MOUSE_NAV_GUARD_SCRIPT.contains("e.button === 3 || e.button === 4"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("requestPictureInPicture"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("exitPictureInPicture"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("disablePictureInPicture"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("shadowRoot"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("'no-video'"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("'entered'"));
+        assert!(PIP_TOGGLE_SCRIPT.contains("'exited'"));
+
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        {
+            assert_eq!(std::mem::size_of::<RawInputDevice>(), 16);
+            assert_eq!(std::mem::size_of::<RawInputHeader>(), 24);
+            assert_eq!(std::mem::size_of::<RawMouse>(), 24);
+            assert_eq!(std::mem::size_of::<RawInputMouse>(), 48);
+        }
+    }
+
+    #[test]
+    fn kuro_webview2_args_preserve_ram_budget_and_single_env_invariants() {
+        for flag in [
+            "--use-angle=d3d11",
+            "--force-gpu-mem-available-mb=64",
+            "--gpu-program-cache-size-kb=4096",
+            "--disable-gpu-shader-disk-cache",
+            "--num-raster-threads=1",
+            "--renderer-process-limit=2",
+            "--max-old-space-size=192",
+            "--optimize-for-size",
+            "--disk-cache-size=26214400",
+            "--media-cache-size=12582912",
+            "SkiaGraphite",
+            "BackForwardCache",
+            "Prerender2",
+            "--disable-background-networking",
+        ] {
+            assert!(
+                KURO_WEBVIEW2_ARGS.contains(flag),
+                "KURO_WEBVIEW2_ARGS missing required RAM/perf flag: {}",
+                flag
+            );
+        }
+
+        // Verify every WebviewBuilder / WebviewWindowBuilder across src-tauri/src passes KURO_WEBVIEW2_ARGS
+        // and disables Tauri's drag-drop blocker (so HTML5 file drop + SetAllowExternalDrop(true) stay intact).
+        let sources = [
+            ("lib.rs", include_str!("lib.rs")),
+            ("tabs.rs", include_str!("tabs.rs")),
+            ("downloads.rs", include_str!("downloads.rs")),
+        ];
+        let mut checked_builders = 0usize;
+        for (name, src) in sources {
+            let mut cursor = 0usize;
+            while cursor < src.len() {
+                let idx_wv = src[cursor..].find("WebviewBuilder::new(");
+                let idx_win = src[cursor..].find("WebviewWindowBuilder::new(");
+                let offset = match (idx_wv, idx_win) {
+                    (Some(a), Some(b)) => a.min(b),
+                    (Some(a), None) => a,
+                    (None, Some(b)) => b,
+                    (None, None) => break,
+                };
+                let start = cursor + offset;
+                // Skip string literals inside test code itself
+                if src[..start].ends_with('"') {
+                    cursor = start + 1;
+                    continue;
+                }
+                let end = (start + 900).min(src.len());
+                let slice = &src[start..end];
+                assert!(
+                    slice.contains("additional_browser_args(") && slice.contains("KURO_WEBVIEW2_ARGS"),
+                    "WebView builder in {} near byte {} missing KURO_WEBVIEW2_ARGS!",
+                    name,
+                    start
+                );
+                assert!(
+                    slice.contains(".disable_drag_drop_handler()"),
+                    "WebView builder in {} near byte {} missing .disable_drag_drop_handler()!",
+                    name,
+                    start
+                );
+                checked_builders += 1;
+                cursor = start + 24;
+            }
+        }
+        assert!(
+            checked_builders >= 7,
+            "Expected to verify all >=7 WebView builders across lib.rs/tabs.rs/downloads.rs, checked {}",
+            checked_builders
+        );
     }
 }

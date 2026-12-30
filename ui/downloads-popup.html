@@ -599,6 +599,7 @@
 
       document.getElementById('btnClosePopup').addEventListener('click', () => closeSmooth());
       document.getElementById('btnAllDownloads').addEventListener('click', () => {
+        clearTimeout(closeTimer);
         document.getElementById('popupShell').classList.remove('visible');
         invoke('open_all_downloads_in_drawer');
       });
@@ -635,6 +636,11 @@
       }
 
       refresh();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.getElementById('popupShell')?.classList.add('visible');
+        });
+      });
     })();
   </script>
 </body>

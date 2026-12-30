@@ -4,6 +4,7 @@ mod chrome_import;
 mod crypto_vault;
 mod default_browser;
 mod downloads;
+mod drag_pill;
 mod hardening;
 mod media_store;
 mod proxy;
@@ -19,6 +20,7 @@ use ai_chat::{AiChatClient, TabContext};
 use crypto_vault::{AdminAuthManager, CryptoVault};
 use rusqlite::Connection;
 use security::SecurityEngine;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -37,6 +39,38 @@ use tabs::{
     open_or_navigate_site, sync_window_layout, tab_webview_label, TabManager, TabMeta,
     TabsSleptPayload, WindowTabs,
 };
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+struct DetachedTabInit {
+    url: String,
+    title: String,
+    favicon: String,
+    muted: bool,
+    pinned: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+struct TabDropTarget {
+    window_label: String,
+    client_x: f64,
+    rel_x_ratio: f64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+struct DockTabPayload {
+    url: String,
+    title: String,
+    favicon: String,
+    muted: bool,
+    pinned: bool,
+    client_x: f64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+struct DockPreviewPayload {
+    active: bool,
+    client_x: f64,
+}
 
 pub(crate) struct AppState {
     pub(crate) tabs: Mutex<TabManager>,
@@ -60,6 +94,7 @@ pub(crate) struct AppState {
     pub(crate) lockdown_mode: AtomicBool,
     pub(crate) launch_url: Mutex<Option<String>>,
     pub(crate) last_verified_update: Mutex<Option<updater::UpdateCheckResult>>,
+    pub(crate) pending_detached_tabs: Mutex<HashMap<String, DetachedTabInit>>,
 }
 
 fn caller_window_label(webview: &Webview) -> String {
@@ -164,6 +199,7 @@ async fn navigate_tab(
                 soft_suspended: false,
                 muted,
                 zoom,
+                last_zoom_domain: next_domain,
                 last_history_url: String::new(),
                 last_active_at: now,
             },
@@ -237,14 +273,21 @@ async fn close_tab(
 ) -> Result<(), String> {
     let win_label = caller_window_label(&webview);
 
-    let (removed_label, snap) = {
+    let (removed_label, snap, exit_fullscreen) = {
         let mut mgr = state.tabs.lock().map_err(|_| "lock error")?;
         let ws = mgr.get_or_init_window(&win_label);
         let removed = ws.tabs.remove(&tab_id).map(|t| t.label);
+        let mut exit_fs = None;
         if ws.active_id == Some(tab_id) {
             ws.active_id = None;
+            if ws.overlay.video_fullscreen {
+                ws.overlay.video_fullscreen = false;
+                let restore_max = ws.was_maximized_before_fs;
+                ws.was_maximized_before_fs = false;
+                exit_fs = Some((ws.chrome_label.clone(), restore_max));
+            }
         }
-        (removed, ws.snapshot())
+        (removed, ws.snapshot(), exit_fs)
     };
 
     if let Some(label) = removed_label {
@@ -252,6 +295,19 @@ async fn close_tab(
         if let Some(wv) = app.get_webview(&label) {
             let _ = wv.close();
         }
+    }
+    if let Some((chrome_lbl, restore_max)) = exit_fullscreen {
+        if let Some(win) = app.get_window(&win_label) {
+            let _ = win.set_fullscreen(false);
+            if restore_max {
+                let _ = win.maximize();
+            }
+        }
+        let _ = app.emit_to(
+            &chrome_lbl,
+            "kuro-fullscreen-changed",
+            serde_json::json!({ "fullscreen": false }),
+        );
     }
     sync_window_layout(&app, &snap);
     Ok(())
@@ -263,6 +319,7 @@ async fn toggle_tab_mute(
     webview: Webview,
     state: State<'_, AppState>,
     tab_id: u32,
+    muted: Option<bool>,
 ) -> Result<bool, String> {
     let win_label = caller_window_label(&webview);
     let (label, next_muted) = {
@@ -271,7 +328,7 @@ async fn toggle_tab_mute(
         let Some(tab) = ws.tabs.get_mut(&tab_id) else {
             return Ok(false);
         };
-        tab.muted = !tab.muted;
+        tab.muted = muted.unwrap_or(!tab.muted);
         (tab.label.clone(), tab.muted)
     };
     if let Some(wv) = app.get_webview(&label) {
@@ -435,6 +492,23 @@ async fn optimize_memory_now(
     }
 
     downloads::hide_downloads_popup(&app);
+    // Drop chrome WebView2 to Low memory when browsing websites, then trim entire process tree twice
+    if let Ok(mgr) = state.tabs.lock() {
+        for ws in mgr.windows.values() {
+            let active_is_site = ws
+                .active_id
+                .and_then(|id| ws.tabs.get(&id))
+                .map(|t| t.url != "kuro://newtab")
+                .unwrap_or(false);
+            if active_is_site {
+                if let Some(cwv) = app.get_webview(&ws.chrome_label) {
+                    tabs::native_set_memory_low(&cwv, true);
+                }
+            }
+        }
+    }
+    tabs::trim_rust_working_set();
+    tokio::time::sleep(Duration::from_millis(220)).await;
     tabs::trim_rust_working_set();
     Ok(to_hibernate.len())
 }
@@ -520,6 +594,675 @@ async fn open_screenshot_file(path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || downloads::open_screenshot_os(&path))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_tab_pip(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    tab_id: Option<u32>,
+) -> Result<String, String> {
+    let win_label = caller_window_label(&webview);
+    let target_label = {
+        let mgr = state.tabs.lock().map_err(|_| "lock error")?;
+        mgr.windows.get(&win_label).and_then(|ws| {
+            let id = tab_id.or(ws.active_id)?;
+            let t = ws.tabs.get(&id)?;
+            if t.sleeping || t.url == "kuro://newtab" {
+                None
+            } else {
+                Some(t.label.clone())
+            }
+        })
+    };
+    let Some(lbl) = target_label else {
+        return Ok("no-video".into());
+    };
+    let Some(wv) = app.get_webview(&lbl) else {
+        return Ok("no-video".into());
+    };
+    tabs::toggle_webview_pip(&wv).await
+}
+
+fn validate_and_normalize_tab_transfer_url(raw: &str, enforce_https: bool) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("kuro://newtab") {
+        return Ok("kuro://newtab".to_string());
+    }
+    // Validate BEFORE normalization so dangerous schemes like `javascript:` or `file://`
+    // can never be rewritten into `https://...` search or host URLs.
+    hardening::validate_navigation_url(trimmed)?;
+    let norm = normalize_url(trimmed);
+    hardening::validate_navigation_url(&norm)?;
+    Ok(hardening::upgrade_to_https_if_needed(&norm, enforce_https))
+}
+
+fn validate_tab_dock_target(
+    caller_win: &str,
+    target_win: &str,
+    target_is_incognito: bool,
+) -> Result<(), String> {
+    if target_win == caller_win {
+        return Err("Целевое окно совпадает с текущим".into());
+    }
+    if target_is_incognito != is_incognito_window(caller_win) {
+        return Err("Нельзя переносить вкладку между обычным и инкогнито окном".into());
+    }
+    Ok(())
+}
+
+fn sanitize_dock_client_x(client_x: f64) -> f64 {
+    if client_x.is_finite() {
+        client_x.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(any(windows, test))]
+fn hit_test_tab_drop_rect(
+    cursor_x: i32,
+    cursor_y: i32,
+    win_x: i32,
+    win_y: i32,
+    win_w: u32,
+    scale: f64,
+) -> Option<(f64, f64)> {
+    let safe_scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let dock_top = win_y - (26.0 * safe_scale) as i32;
+    let dock_bottom = win_y + (118.0 * safe_scale) as i32;
+    let dock_left = win_x - (16.0 * safe_scale) as i32;
+    let dock_right = win_x + win_w as i32 + (16.0 * safe_scale) as i32;
+    if cursor_x >= dock_left
+        && cursor_x <= dock_right
+        && cursor_y >= dock_top
+        && cursor_y <= dock_bottom
+    {
+        let w_f = (win_w as f64).max(1.0);
+        let rel_x_ratio = ((cursor_x - win_x) as f64 / w_f).clamp(0.0, 1.0);
+        let client_x = ((cursor_x - win_x) as f64 / safe_scale).max(0.0);
+        Some((client_x, rel_x_ratio))
+    } else {
+        None
+    }
+}
+
+fn probe_tab_drop_target_for_window(
+    app: &AppHandle,
+    caller_win: &str,
+    emit_previews: bool,
+) -> Option<TabDropTarget> {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        struct Pt {
+            x: i32,
+            y: i32,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetCursorPos(lp_point: *mut Pt) -> i32;
+            fn GetTopWindow(hwnd: isize) -> isize;
+            fn GetWindow(hwnd: isize, ucmd: u32) -> isize;
+        }
+        const GW_HWNDNEXT: u32 = 2;
+
+        let mut pt = Pt { x: 0, y: 0 };
+        if unsafe { GetCursorPos(&mut pt) } == 0 {
+            return None;
+        }
+
+        let caller_incog = is_incognito_window(caller_win);
+        let state = app.state::<AppState>();
+        let candidates: Vec<(String, String, bool)> = state
+            .tabs
+            .lock()
+            .ok()
+            .map(|mgr| {
+                mgr.windows
+                    .values()
+                    .filter(|ws| ws.window_label != caller_win && ws.is_incognito == caller_incog)
+                    .map(|ws| {
+                        (
+                            ws.window_label.clone(),
+                            ws.chrome_label.clone(),
+                            ws.overlay.video_fullscreen,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if candidates.is_empty() {
+            return None;
+        }
+
+        // Compute true Win32 Z-order rank (smaller = closer to foreground) so even when a
+        // dragged 1-tab window sits directly under the cursor, we still select the topmost
+        // target Kuro window immediately underneath it.
+        let z_rank_of = |target_hwnd: isize| -> usize {
+            let mut cur = unsafe { GetTopWindow(0) };
+            let mut rank = 0usize;
+            while cur != 0 && rank < 512 {
+                if cur == target_hwnd {
+                    return rank;
+                }
+                cur = unsafe { GetWindow(cur, GW_HWNDNEXT) };
+                rank += 1;
+            }
+            usize::MAX
+        };
+
+        let mut winner: Option<(String, String, f64, f64, usize)> = None;
+        for (wl, cl, is_video_fs) in &candidates {
+            if *is_video_fs {
+                continue;
+            }
+            let Some(win) = app.get_window(wl) else {
+                continue;
+            };
+            if win.is_minimized().unwrap_or(false)
+                || !win.is_visible().unwrap_or(true)
+                || win.is_fullscreen().unwrap_or(false)
+            {
+                continue;
+            }
+            let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else {
+                continue;
+            };
+            let scale = win.scale_factor().unwrap_or(1.0);
+            if let Some((client_x, rel_x_ratio)) =
+                hit_test_tab_drop_rect(pt.x, pt.y, pos.x, pos.y, size.width, scale)
+            {
+                let rank = win
+                    .hwnd()
+                    .map(|h| z_rank_of(h.0 as isize))
+                    .unwrap_or(usize::MAX);
+                let replace = match &winner {
+                    None => true,
+                    Some((_, _, _, _, prev_rank)) => rank < *prev_rank,
+                };
+                if replace {
+                    winner = Some((wl.clone(), cl.clone(), client_x, rel_x_ratio, rank));
+                }
+            }
+        }
+
+        if emit_previews {
+            let winner_win = winner.as_ref().map(|w| w.0.as_str());
+            for (wl, cl, _) in &candidates {
+                if winner_win == Some(wl.as_str()) {
+                    if let Some((_, _, client_x, _, _)) = &winner {
+                        let _ = app.emit_to(
+                            cl,
+                            "kuro-dock-preview",
+                            DockPreviewPayload {
+                                active: true,
+                                client_x: *client_x,
+                            },
+                        );
+                    }
+                } else {
+                    let _ = app.emit_to(
+                        cl,
+                        "kuro-dock-preview",
+                        DockPreviewPayload {
+                            active: false,
+                            client_x: 0.0,
+                        },
+                    );
+                }
+            }
+        }
+
+        winner.map(|(window_label, _, client_x, rel_x_ratio, _)| TabDropTarget {
+            window_label,
+            client_x,
+            rel_x_ratio,
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, caller_win, emit_previews);
+        None
+    }
+}
+
+fn clear_tab_dock_previews_for_window(app: &AppHandle, caller_win: &str) {
+    let state = app.state::<AppState>();
+    let chromes: Vec<String> = state
+        .tabs
+        .lock()
+        .ok()
+        .map(|mgr| {
+            mgr.windows
+                .values()
+                .filter(|ws| ws.window_label != caller_win)
+                .map(|ws| ws.chrome_label.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    for cl in chromes {
+        let _ = app.emit_to(
+            &cl,
+            "kuro-dock-preview",
+            DockPreviewPayload {
+                active: false,
+                client_x: 0.0,
+            },
+        );
+    }
+}
+
+#[tauri::command]
+fn probe_tab_drop_target(
+    app: AppHandle,
+    webview: Webview,
+    _state: State<'_, AppState>,
+) -> Option<TabDropTarget> {
+    let caller_win = caller_window_label(&webview);
+    probe_tab_drop_target_for_window(&app, &caller_win, true)
+}
+
+#[tauri::command]
+fn clear_tab_dock_previews(app: AppHandle, webview: Webview, _state: State<'_, AppState>) {
+    let caller_win = caller_window_label(&webview);
+    clear_tab_dock_previews_for_window(&app, &caller_win);
+}
+
+#[tauri::command]
+fn update_tab_drag_pill(app: AppHandle, title: String, mode: String) {
+    drag_pill::update_floating_pill(&app, title, mode);
+}
+
+#[tauri::command]
+fn hide_tab_drag_pill(app: AppHandle) {
+    drag_pill::hide_floating_pill(&app);
+}
+
+#[tauri::command]
+fn move_window_to_cursor(app: AppHandle, webview: Webview) -> Result<(), String> {
+    let win = webview.window();
+    if win.is_maximized().unwrap_or(false) {
+        let _ = win.unmaximize();
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Pt {
+            x: i32,
+            y: i32,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetCursorPos(lp_point: *mut Pt) -> i32;
+        }
+        let mut pt = Pt { x: 240, y: 120 };
+        if unsafe { GetCursorPos(&mut pt) } != 0 {
+            let mon = monitor_at_cursor(&app);
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let sz = win
+                .outer_size()
+                .unwrap_or(tauri::PhysicalSize::new((1220.0 * scale) as u32, (760.0 * scale) as u32));
+            let max_x = (mon.x + mon.w as i32 - (sz.width as i32).min(mon.w as i32)).max(mon.x);
+            let max_y = (mon.y + mon.h as i32 - (sz.height as i32).min(mon.h as i32)).max(mon.y);
+            let target_x = (pt.x - (180.0 * scale) as i32).clamp(mon.x, max_x);
+            let target_y = (pt.y - (26.0 * scale) as i32).clamp(mon.y, max_y);
+            let _ = win.set_position(tauri::PhysicalPosition::new(target_x, target_y));
+        }
+    }
+    let _ = win.set_focus();
+    Ok(())
+}
+
+/// Arms Chrome-style 1-tab native window dragging: moves the entire 1-tab Kuro window smoothly
+/// under the cursor at 144Hz, shows live insertion previews on other Kuro windows as you hover
+/// their tab bar, and seamlessly merges/closes the 1-tab window on drop (`WM_EXITSIZEMOVE`).
+#[tauri::command]
+fn begin_window_tab_drag(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    url: String,
+    title: String,
+    favicon: String,
+    muted: bool,
+    pinned: bool,
+) -> Result<bool, String> {
+    ensure_chrome_caller(&webview)?;
+    let win_label = caller_window_label(&webview);
+    let enforce_https = state.https_only.load(Ordering::Relaxed)
+        || state.lockdown_mode.load(Ordering::Relaxed);
+    let safe_url = validate_and_normalize_tab_transfer_url(&url, enforce_https)?;
+    let Some(win) = app.get_window(&win_label) else {
+        return Ok(false);
+    };
+
+    if let Ok(mut mgr) = state.tabs.lock() {
+        if let Some(ws) = mgr.windows.get_mut(&win_label) {
+            ws.armed_dock_tab = Some(tabs::ArmedDockTab {
+                url: safe_url,
+                title: title.chars().take(120).collect(),
+                favicon: favicon.chars().take(400).collect(),
+                muted,
+                pinned,
+            });
+        }
+    }
+
+    if win.is_maximized().unwrap_or(false) {
+        tear_off_maximized_and_drag(&app, &win);
+        return Ok(true);
+    }
+    let _ = win.start_dragging();
+    Ok(true)
+}
+
+/// Called from `kuro_mouse_nav_subclass_proc` on Win32 `WM_EXITSIZEMOVE` when a user finishes
+/// dragging a 1-tab or freshly torn-off window. If dropped onto another same-mode Kuro window's
+/// tab strip, merges the tab cleanly at the exact cursor X slot and closes the empty window.
+pub(crate) fn handle_window_exit_size_move(app: &AppHandle, win_label: &str) {
+    let state = app.state::<AppState>();
+    let armed_tab = state.tabs.lock().ok().and_then(|mut mgr| {
+        mgr.windows
+            .get_mut(win_label)
+            .and_then(|ws| ws.armed_dock_tab.take())
+    });
+
+    let Some(tab_meta) = armed_tab else {
+        return;
+    };
+
+    let target = probe_tab_drop_target_for_window(app, win_label, false);
+    clear_tab_dock_previews_for_window(app, win_label);
+
+    let Some(drop_target) = target else {
+        return;
+    };
+
+    let target_chrome = state.tabs.lock().ok().and_then(|mgr| {
+        let ws = mgr.windows.get(&drop_target.window_label)?;
+        validate_tab_dock_target(win_label, &drop_target.window_label, ws.is_incognito).ok()?;
+        Some(ws.chrome_label.clone())
+    });
+
+    let Some(target_chrome) = target_chrome else {
+        return;
+    };
+
+    // Cancel any pending init on the closing window if user flicked it before bootstrap ran
+    if let Ok(mut pending) = state.pending_detached_tabs.lock() {
+        pending.remove(win_label);
+    }
+
+    let safe_client_x = sanitize_dock_client_x(drop_target.client_x);
+    let _ = app.emit_to(
+        &target_chrome,
+        "kuro-dock-tab",
+        DockTabPayload {
+            url: tab_meta.url,
+            title: tab_meta.title,
+            favicon: tab_meta.favicon,
+            muted: tab_meta.muted,
+            pinned: tab_meta.pinned,
+            client_x: safe_client_x,
+        },
+    );
+
+    if let Some(target_win) = app.get_window(&drop_target.window_label) {
+        let _ = target_win.unminimize();
+        let _ = target_win.set_focus();
+    }
+    if let Some(src_win) = app.get_window(win_label) {
+        let _ = src_win.close();
+    }
+}
+
+#[tauri::command]
+async fn attach_tab_to_window(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    target_window: String,
+    url: String,
+    title: String,
+    favicon: String,
+    muted: bool,
+    pinned: bool,
+    client_x: f64,
+) -> Result<(), String> {
+    ensure_chrome_caller(&webview)?;
+    let caller_win = caller_window_label(&webview);
+    let enforce_https = state.https_only.load(Ordering::Relaxed)
+        || state.lockdown_mode.load(Ordering::Relaxed);
+    let safe_url = validate_and_normalize_tab_transfer_url(&url, enforce_https)?;
+    let safe_client_x = sanitize_dock_client_x(client_x);
+
+    let (target_chrome, other_chromes) = {
+        let mgr = state.tabs.lock().map_err(|_| "lock error")?;
+        let ws = mgr
+            .windows
+            .get(&target_window)
+            .ok_or_else(|| "Целевое окно не найдено".to_string())?;
+        validate_tab_dock_target(&caller_win, &target_window, ws.is_incognito)?;
+        let others: Vec<String> = mgr
+            .windows
+            .values()
+            .filter(|w| w.window_label != caller_win)
+            .map(|w| w.chrome_label.clone())
+            .collect();
+        (ws.chrome_label.clone(), others)
+    };
+
+    for cl in other_chromes {
+        let _ = app.emit_to(
+            &cl,
+            "kuro-dock-preview",
+            DockPreviewPayload {
+                active: false,
+                client_x: 0.0,
+            },
+        );
+    }
+    app.emit_to(
+        &target_chrome,
+        "kuro-dock-tab",
+        DockTabPayload {
+            url: safe_url,
+            title: title.chars().take(120).collect(),
+            favicon: favicon.chars().take(400).collect(),
+            muted,
+            pinned,
+            client_x: safe_client_x,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    if let Some(win) = app.get_window(&target_window) {
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn take_detached_tab_init(
+    webview: Webview,
+    state: State<'_, AppState>,
+) -> Option<DetachedTabInit> {
+    let win_label = caller_window_label(&webview);
+    state
+        .pending_detached_tabs
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&win_label))
+}
+
+#[tauri::command]
+async fn detach_tab_to_new_window(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    url: String,
+    title: String,
+    favicon: String,
+    muted: bool,
+    pinned: Option<bool>,
+    drag_follow: Option<bool>,
+    tab_offset_x: Option<f64>,
+) -> Result<String, String> {
+    ensure_chrome_caller(&webview)?;
+    let enforce_https = state.https_only.load(Ordering::Relaxed)
+        || state.lockdown_mode.load(Ordering::Relaxed);
+    let safe_url = validate_and_normalize_tab_transfer_url(&url, enforce_https)?;
+    let safe_title: String = title.chars().take(120).collect();
+    let safe_favicon: String = favicon.chars().take(400).collect();
+    let is_pinned = pinned.unwrap_or(false);
+    let should_follow = drag_follow.unwrap_or(true);
+
+    let caller_win = caller_window_label(&webview);
+    let incognito = is_incognito_window(&caller_win);
+
+    let (win_label, chrome_label) = {
+        let mut mgr = state.tabs.lock().map_err(|_| "lock error")?;
+        let (wl, w, h) = if incognito {
+            let id = mgr.next_incognito_id;
+            mgr.next_incognito_id += 1;
+            (format!("incognito-{}", id), 1220.0, 760.0)
+        } else {
+            let id = mgr.next_window_id;
+            mgr.next_window_id += 1;
+            (format!("window-{}", id), 1240.0, 780.0)
+        };
+        let cl = chrome_webview_label(&wl);
+        let mut wt = WindowTabs::new(wl.clone(), cl.clone(), incognito, w, h);
+        if should_follow {
+            wt.armed_dock_tab = Some(tabs::ArmedDockTab {
+                url: safe_url.clone(),
+                title: safe_title.clone(),
+                favicon: safe_favicon.clone(),
+                muted,
+                pinned: is_pinned,
+            });
+        }
+        mgr.windows.insert(wl.clone(), wt);
+        (wl, cl)
+    };
+
+    if let Ok(mut pending) = state.pending_detached_tabs.lock() {
+        pending.insert(
+            win_label.clone(),
+            DetachedTabInit {
+                url: safe_url,
+                title: safe_title,
+                favicon: safe_favicon,
+                muted,
+                pinned: is_pinned,
+            },
+        );
+    }
+
+    let rollback = |state: &State<'_, AppState>, wl: &str| {
+        if let Ok(mut mgr) = state.tabs.lock() {
+            mgr.windows.remove(wl);
+        }
+        if let Ok(mut pending) = state.pending_detached_tabs.lock() {
+            pending.remove(wl);
+        }
+    };
+
+    let (init_w, init_h) = if incognito { (1220.0, 760.0) } else { (1240.0, 780.0) };
+    let win = match WindowBuilder::new(&app, &win_label)
+        .title(if incognito { "Kuro · Инкогнито" } else { "Kuro" })
+        .inner_size(init_w, init_h)
+        .min_inner_size(900.0, 600.0)
+        .theme(Some(Theme::Dark))
+        .background_color(Color(5, 5, 7, 255))
+        .decorations(false)
+        .build()
+    {
+        Ok(w) => w,
+        Err(e) => {
+            rollback(&state, &win_label);
+            return Err(e.to_string());
+        }
+    };
+
+    // Position the torn-off window directly under the user's cursor on whichever monitor they dropped it!
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Pt {
+            x: i32,
+            y: i32,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetCursorPos(lp_point: *mut Pt) -> i32;
+        }
+        let mut pt = Pt { x: 240, y: 120 };
+        if unsafe { GetCursorPos(&mut pt) } != 0 {
+            let mon = monitor_at_cursor(&app);
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let phys_w = (init_w * scale).round() as i32;
+            let phys_h = (init_h * scale).round() as i32;
+            let max_x = (mon.x + mon.w as i32 - phys_w.min(mon.w as i32)).max(mon.x);
+            let max_y = (mon.y + mon.h as i32 - phys_h.min(mon.h as i32)).max(mon.y);
+            let anchor_x = tab_offset_x
+                .filter(|v| v.is_finite())
+                .unwrap_or(210.0)
+                .clamp(120.0, 360.0);
+            let target_x = (pt.x - (anchor_x * scale) as i32).clamp(mon.x, max_x);
+            let target_y = (pt.y - (26.0 * scale) as i32).clamp(mon.y, max_y);
+            let _ = win.set_position(tauri::PhysicalPosition::new(target_x, target_y));
+        }
+    }
+
+    let entry_url = if incognito {
+        "index.html?incognito=1"
+    } else {
+        "index.html?window=secondary"
+    };
+    let chrome = WebviewBuilder::new(&chrome_label, WebviewUrl::App(entry_url.into()))
+        .background_color(Color(5, 5, 7, 255))
+        .additional_browser_args(tabs::KURO_WEBVIEW2_ARGS)
+        .disable_drag_drop_handler()
+        .incognito(incognito);
+
+    let chrome_wv = match win.add_child(
+        chrome,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(init_w, init_h),
+    ) {
+        Ok(wv) => wv,
+        Err(e) => {
+            let _ = win.close();
+            rollback(&state, &win_label);
+            return Err(e.to_string());
+        }
+    };
+    apply_webview2_dark_profile(&chrome_wv);
+
+    attach_window_resize_and_cleanup(&app, &win, win_label.clone());
+    let _ = win.set_focus();
+    if should_follow {
+        // If user is still holding LMB, immediately attach native 144Hz OS window drag to their cursor!
+        let drag_started = tabs::start_native_drag_if_lbutton_down(&win);
+        if !drag_started {
+            if let Ok(mut mgr) = state.tabs.lock() {
+                if let Some(ws) = mgr.windows.get_mut(&win_label) {
+                    ws.armed_dock_tab = None;
+                }
+            }
+        }
+    }
+    Ok(win_label)
 }
 
 #[tauri::command]
@@ -1279,11 +2022,18 @@ async fn hide_downloads_popup(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn open_all_downloads_in_drawer(app: AppHandle) -> Result<(), String> {
     downloads::hide_downloads_popup(&app);
-    if let Some(win) = app.get_window("main") {
+    let preferred = downloads::last_popup_anchor_window();
+    let target_win = if app.get_window(&preferred).is_some() {
+        preferred
+    } else {
+        "main".to_string()
+    };
+    if let Some(win) = app.get_window(&target_win) {
+        let _ = win.unminimize();
         let _ = win.set_focus();
     }
     let _ = app.emit_to(
-        "chrome",
+        &chrome_webview_label(&target_win),
         "kuro-shortcut",
         serde_json::json!({ "action": "downloads-drawer" }),
     );
@@ -1492,6 +2242,7 @@ async fn set_site_zoom(
                     == Some(clean_domain.as_str())
                 {
                     tab.zoom = clamped;
+                    tab.last_zoom_domain = Some(clean_domain.clone());
                     labels.push(tab.label.clone());
                 }
             }
@@ -1600,6 +2351,7 @@ fn load_session(webview: Webview, state: State<AppState>) -> storage::SavedSessi
                         soft_suspended: false,
                         muted: false,
                         zoom: restored_zoom,
+                        last_zoom_domain: storage::extract_domain_from_url(&t.url),
                         last_history_url: t.url.clone(),
                         last_active_at: now,
                     },
@@ -1688,12 +2440,17 @@ fn save_session(
                         soft_suspended: false,
                         muted: false,
                         zoom: restored_zoom,
+                        last_zoom_domain: storage::extract_domain_from_url(&t.url),
                         last_history_url: t.url.clone(),
                         last_active_at: now,
                     },
                 );
             }
         }
+    }
+
+    if win_label != "main" {
+        return Ok(());
     }
 
     let mut conn = state.db.lock().map_err(|_| "db lock error")?;
@@ -2147,24 +2904,27 @@ async fn admin_panic_wipe(
 /* ---------- Window Controls & Incognito Window ---------- */
 
 fn notify_tabs_minimized(app: &AppHandle, win_label: &str, minimized: bool) {
-    let (chrome_lbl, active_lbl, labels): (Option<String>, Option<String>, Vec<String>) = app
-        .state::<AppState>()
-        .tabs
-        .lock()
-        .ok()
-        .and_then(|mgr| {
-            mgr.windows.get(win_label).map(|ws| {
-                let act = ws
-                    .active_id
-                    .and_then(|id| ws.tabs.get(&id).map(|t| t.label.clone()));
-                (
-                    Some(ws.chrome_label.clone()),
-                    act,
-                    ws.tabs.values().map(|t| t.label.clone()).collect(),
-                )
-            })
-        })
-        .unwrap_or((None, None, Vec::new()));
+    let (chrome_lbl, active_lbl, labels): (Option<String>, Option<String>, Vec<String>) = {
+        let state = app.state::<AppState>();
+        let Ok(mut mgr) = state.tabs.lock() else {
+            return;
+        };
+        let Some(ws) = mgr.windows.get_mut(win_label) else {
+            return;
+        };
+        if ws.is_minimized == minimized {
+            return;
+        }
+        ws.is_minimized = minimized;
+        let act = ws
+            .active_id
+            .and_then(|id| ws.tabs.get(&id).map(|t| t.label.clone()));
+        (
+            Some(ws.chrome_label.clone()),
+            act,
+            ws.tabs.values().map(|t| t.label.clone()).collect(),
+        )
+    };
     let js = format!(
         "if (window.__kuroSetMinimized) window.__kuroSetMinimized({});",
         if minimized { "true" } else { "false" }
@@ -2194,7 +2954,7 @@ fn notify_tabs_minimized(app: &AppHandle, win_label: &str, minimized: bool) {
 }
 
 #[cfg(windows)]
-fn tear_off_maximized_and_drag(win: &tauri::Window) {
+fn tear_off_maximized_and_drag(app: &AppHandle, win: &tauri::Window) {
     #[repr(C)]
     struct Point {
         x: i32,
@@ -2209,11 +2969,12 @@ fn tear_off_maximized_and_drag(win: &tauri::Window) {
     unsafe {
         GetCursorPos(&mut pt);
     }
-    let max_pos = win.outer_position().unwrap_or(tauri::PhysicalPosition::new(0, 0));
+    let mon = monitor_at_cursor(app);
+    let max_pos = win.outer_position().unwrap_or(tauri::PhysicalPosition::new(mon.x, mon.y));
     let max_w = win
         .outer_size()
         .map(|s| s.width.max(400) as f64)
-        .unwrap_or(1920.0);
+        .unwrap_or(mon.w.max(600) as f64);
     let ratio = (((pt.x - max_pos.x) as f64) / max_w).clamp(0.12, 0.88);
 
     let _ = win.unmaximize();
@@ -2224,9 +2985,28 @@ fn tear_off_maximized_and_drag(win: &tauri::Window) {
     let scale = win.scale_factor().unwrap_or(1.0);
     let grab_y = (22.0 * scale).round() as i32;
     let new_x = pt.x - (rest_w * ratio).round() as i32;
-    let new_y = (pt.y - grab_y).max(0);
+    let new_y = (pt.y - grab_y).max(mon.y);
     let _ = win.set_position(tauri::PhysicalPosition::new(new_x, new_y));
     let _ = win.start_dragging();
+}
+
+fn arm_single_tab_for_window_drag(app: &AppHandle, win_label: &str) {
+    let state = app.state::<AppState>();
+    if let Ok(mut mgr) = state.tabs.lock() {
+        if let Some(ws) = mgr.windows.get_mut(win_label) {
+            if ws.armed_dock_tab.is_none() && ws.tabs.len() == 1 {
+                if let Some(t) = ws.tabs.values().next() {
+                    ws.armed_dock_tab = Some(tabs::ArmedDockTab {
+                        url: t.url.clone(),
+                        title: t.title.clone(),
+                        favicon: String::new(),
+                        muted: t.muted,
+                        pinned: false,
+                    });
+                }
+            }
+        }
+    };
 }
 
 #[tauri::command]
@@ -2235,13 +3015,15 @@ async fn win_control(app: AppHandle, webview: Webview, action: String) {
     let win_label = win.label().to_string();
     match action.as_str() {
         "drag" => {
+            arm_single_tab_for_window_drag(&app, &win_label);
             let _ = win.start_dragging();
         }
         "tear_off_drag" => {
+            arm_single_tab_for_window_drag(&app, &win_label);
             #[cfg(windows)]
             {
                 if win.is_maximized().unwrap_or(false) {
-                    tear_off_maximized_and_drag(&win);
+                    tear_off_maximized_and_drag(&app, &win);
                 } else {
                     let _ = win.start_dragging();
                 }
@@ -2462,6 +3244,7 @@ fn spawn_auto_update_loop(app: AppHandle) {
 }
 
 fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_label: String) {
+    tabs::attach_window_mouse_nav(app, win, chrome_webview_label(&win_label));
     let handle = app.clone();
     win.on_window_event(move |event| match event {
         WindowEvent::Resized(size) => {
@@ -2519,9 +3302,29 @@ fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_la
         }
         WindowEvent::Moved(_) => {
             downloads::position_downloads_popup(&handle, &win_label);
+            let is_armed = handle
+                .state::<AppState>()
+                .tabs
+                .lock()
+                .ok()
+                .and_then(|mgr| mgr.windows.get(&win_label).map(|ws| ws.armed_dock_tab.is_some()))
+                .unwrap_or(false);
+            if is_armed && tabs::is_lbutton_down() {
+                static LAST_DOCK_PROBE_MS: AtomicU64 = AtomicU64::new(0);
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let prev = LAST_DOCK_PROBE_MS.load(Ordering::Relaxed);
+                if now_ms.saturating_sub(prev) >= 28 {
+                    LAST_DOCK_PROBE_MS.store(now_ms, Ordering::Relaxed);
+                    let _ = probe_tab_drop_target_for_window(&handle, &win_label, true);
+                }
+            }
         }
         WindowEvent::Focused(true) => {
             if let Some(w) = handle.get_window(&win_label) {
+                tabs::register_window_raw_mouse_target(&w);
                 if !w.is_minimized().unwrap_or(false) {
                     notify_tabs_minimized(&handle, &win_label, false);
                 }
@@ -2547,23 +3350,45 @@ fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_la
         }
         WindowEvent::Destroyed => {
             downloads::hide_downloads_popup(&handle);
+            drag_pill::hide_floating_pill(&handle);
             if win_label == "main" {
                 if let Some(pop) = handle.get_webview_window(downloads::DOWNLOADS_POPUP_LABEL) {
                     let _ = pop.close();
                 }
             }
-            let tab_labels: Vec<String> = handle
+            if let Ok(mut pending) = handle.state::<AppState>().pending_detached_tabs.lock() {
+                pending.remove(&win_label);
+            }
+            let (tab_labels, fallback_win_label): (Vec<String>, Option<String>) = handle
                 .state::<AppState>()
                 .tabs
                 .lock()
                 .ok()
-                .and_then(|mut mgr| mgr.windows.remove(&win_label))
-                .map(|ws| ws.tabs.values().map(|t| t.label.clone()).collect())
+                .map(|mut mgr| {
+                    let labels = mgr
+                        .windows
+                        .remove(&win_label)
+                        .map(|ws| ws.tabs.values().map(|t| t.label.clone()).collect())
+                        .unwrap_or_default();
+                    let next_win = if mgr.windows.contains_key("main") {
+                        Some("main".to_string())
+                    } else {
+                        mgr.windows.keys().next().cloned()
+                    };
+                    (labels, next_win)
+                })
                 .unwrap_or_default();
             for lbl in tab_labels {
                 tabs::release_visible_tab_label(&lbl);
                 if let Some(wv) = handle.get_webview(&lbl) {
                     let _ = wv.close();
+                }
+            }
+            // Re-register Win32 Raw Input mouse target on a remaining live window so closing
+            // a secondary/incognito window never leaves Mouse4/Mouse5 aimed at a destroyed HWND.
+            if let Some(next_wl) = fallback_win_label {
+                if let Some(next_w) = handle.get_window(&next_wl) {
+                    tabs::register_window_raw_mouse_target(&next_w);
                 }
             }
         }
@@ -2675,6 +3500,16 @@ fn normalize_intro_style(raw: &str) -> &'static str {
         "wave" => "wave",
         "slice" => "slice",
         "singularity" => "singularity",
+        "rift" => "rift",
+        "cyberpulse" => "cyberpulse",
+        "sakura" => "sakura",
+        "shatter" => "shatter",
+        "origami" => "origami",
+        "aurora" => "aurora",
+        "clockwork" => "clockwork",
+        "phoenix" => "phoenix",
+        "vortex" => "vortex",
+        "inkdrop" => "inkdrop",
         "off" => "off",
         _ => "yinyang",
     }
@@ -2897,7 +3732,15 @@ async fn open_new_window(
         }
     }
 
-    let win = builder.build().map_err(|e| e.to_string())?;
+    let win = match builder.build() {
+        Ok(w) => w,
+        Err(e) => {
+            if let Ok(mut mgr) = state.tabs.lock() {
+                mgr.windows.remove(&win_label);
+            }
+            return Err(e.to_string());
+        }
+    };
 
     let chrome = WebviewBuilder::new(
         &chrome_label,
@@ -2907,13 +3750,20 @@ async fn open_new_window(
     .additional_browser_args(tabs::KURO_WEBVIEW2_ARGS)
     .disable_drag_drop_handler();
 
-    let chrome_wv = win
-        .add_child(
-            chrome,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(1280.0, 800.0),
-        )
-        .map_err(|e| e.to_string())?;
+    let chrome_wv = match win.add_child(
+        chrome,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(1280.0, 800.0),
+    ) {
+        Ok(wv) => wv,
+        Err(e) => {
+            let _ = win.close();
+            if let Ok(mut mgr) = state.tabs.lock() {
+                mgr.windows.remove(&win_label);
+            }
+            return Err(e.to_string());
+        }
+    };
     apply_webview2_dark_profile(&chrome_wv);
 
     attach_window_resize_and_cleanup(&app, &win, win_label);
@@ -2936,7 +3786,7 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
         (wl, cl)
     };
 
-    let win = WindowBuilder::new(&app, &win_label)
+    let win = match WindowBuilder::new(&app, &win_label)
         .title("Kuro · Инкогнито")
         .inner_size(1220.0, 760.0)
         .min_inner_size(900.0, 600.0)
@@ -2944,7 +3794,15 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
         .background_color(Color(5, 5, 7, 255))
         .decorations(false)
         .build()
-        .map_err(|e| e.to_string())?;
+    {
+        Ok(w) => w,
+        Err(e) => {
+            if let Ok(mut mgr) = state.tabs.lock() {
+                mgr.windows.remove(&win_label);
+            }
+            return Err(e.to_string());
+        }
+    };
 
     let chrome = WebviewBuilder::new(
         &chrome_label,
@@ -2955,32 +3813,51 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
     .disable_drag_drop_handler()
     .incognito(true);
 
-    let chrome_wv = win
-        .add_child(
-            chrome,
-            LogicalPosition::new(0.0, 0.0),
-            LogicalSize::new(1220.0, 760.0),
-        )
-        .map_err(|e| e.to_string())?;
+    let chrome_wv = match win.add_child(
+        chrome,
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(1220.0, 760.0),
+    ) {
+        Ok(wv) => wv,
+        Err(e) => {
+            let _ = win.close();
+            if let Ok(mut mgr) = state.tabs.lock() {
+                mgr.windows.remove(&win_label);
+            }
+            return Err(e.to_string());
+        }
+    };
     apply_webview2_dark_profile(&chrome_wv);
 
     attach_window_resize_and_cleanup(&app, &win, win_label);
+    let _ = win.set_focus();
     Ok(())
 }
 
 fn spawn_auto_hibernation_loop(app: AppHandle) {
-    // Aggressive 3-tier WebView2 RAM manager:
-    //  - Tier 2 (20s idle): Soft-suspend hidden non-audio tabs via TrySuspend() (frees 60-80% RAM, 0ms instant wake)
-    //  - Tier 3a (Cap = 3 warm tabs per window): Hibernate oldest extra silent background tabs beyond active + 2
-    //  - Tier 3b (auto_sleep_minutes, default 3m): Hibernate silent background tabs after timeout
-    const MAX_WARM_BACKGROUND_TABS: usize = 2;
-    const SOFT_SUSPEND_SECS: i64 = 20;
+    // Ultra-Lean 4-tier WebView2 RAM manager targeting 100–300 MB:
+    //  - Tier 2 (8s idle): Soft-suspend hidden silent tabs via Low + TrySuspend() (0ms instant wake)
+    //  - Tier 3a (Cap = 1 warm bg tab per window, or 0 under >265 MB pressure): Hibernate older silent bg tabs
+    //  - Tier 3b (auto_sleep_minutes, default 2m): Hibernate silent background tabs after timeout
+    //  - Tier 4 (Memory Pressure Guard): Trim full Kuro + WebView2 working sets at startup & when >215 MB
+    const MAX_WARM_BACKGROUND_TABS: usize = 1;
+    const SOFT_SUSPEND_SECS: i64 = 8;
+    const SOFT_TRIM_RAM_MB: f64 = 215.0;
+    const HARD_HIBERNATE_RAM_MB: f64 = 265.0;
 
     tauri::async_runtime::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(15));
+        let mut ticker = tokio::time::interval(Duration::from_secs(10));
         ticker.tick().await;
+        let mut tick_count: u64 = 0;
         loop {
             ticker.tick().await;
+            tick_count = tick_count.saturating_add(1);
+
+            let live_stats = tabs::collect_live_memory_stats(0, 0);
+            let soft_pressure =
+                live_stats.total_private_mb >= SOFT_TRIM_RAM_MB || live_stats.commit_mb >= 340.0;
+            let hard_pressure = live_stats.total_private_mb >= HARD_HIBERNATE_RAM_MB;
+
             let mins = app
                 .state::<AppState>()
                 .auto_sleep_minutes
@@ -3009,7 +3886,7 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                                 tab.label.clone(),
                             ));
                         } else {
-                            if age >= SOFT_SUSPEND_SECS && !tab.soft_suspended {
+                            if (age >= SOFT_SUSPEND_SECS || soft_pressure) && !tab.soft_suspended {
                                 to_suspend.push((ws.window_label.clone(), *id, tab.label.clone()));
                             }
                             if !tab.pinned {
@@ -3018,10 +3895,11 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                         }
                     }
 
-                    // Enforce max 2 warm non-pinned background tabs (3 warm total incl. active) when auto-sleep != Off
-                    if mins > 0 && warm_bg_regular.len() > MAX_WARM_BACKGROUND_TABS {
+                    // Enforce strict warm background tab cap (1 normal, 0 under high RAM pressure)
+                    let warm_cap = if hard_pressure { 0 } else { MAX_WARM_BACKGROUND_TABS };
+                    if (mins > 0 || hard_pressure) && warm_bg_regular.len() > warm_cap {
                         warm_bg_regular.sort_by_key(|(ts, _, _)| *ts);
-                        let excess = warm_bg_regular.len() - MAX_WARM_BACKGROUND_TABS;
+                        let excess = warm_bg_regular.len() - warm_cap;
                         for (_, id, lbl) in warm_bg_regular.into_iter().take(excess) {
                             hibernate_candidates.push((
                                 ws.window_label.clone(),
@@ -3034,11 +3912,14 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                 }
             }
 
+            let mut trimmed_needed = tick_count == 1 || soft_pressure || hard_pressure;
+
             // Tier 2: Soft-suspend idle hidden tabs once (skips tabs playing audio!)
             for (win_lbl, id, lbl) in to_suspend {
                 if let Some(wv) = app.get_webview(&lbl) {
                     if !tabs::native_is_playing_audio(&wv).await {
                         tabs::native_suspend_if_silent(&wv);
+                        trimmed_needed = true;
                         if let Ok(mut mgr) = app.state::<AppState>().tabs.lock() {
                             if let Some(t) = mgr
                                 .windows
@@ -3072,6 +3953,7 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                             if ws.active_id != Some(*id) {
                                 if let Some(t) = ws.tabs.get_mut(id) {
                                     t.sleeping = true;
+                                    t.soft_suspended = false;
                                     per_chrome.entry(chrome_lbl.clone()).or_default().push(*id);
                                 }
                             }
@@ -3087,6 +3969,11 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                 for (chrome_lbl, tab_ids) in per_chrome {
                     let _ = app.emit_to(&chrome_lbl, "kuro-tabs-slept", TabsSleptPayload { tab_ids });
                 }
+                trimmed_needed = true;
+            }
+
+            // Tier 4: Release unused working set pages across Kuro + WebView2 tree cleanly
+            if trimmed_needed {
                 tabs::trim_rust_working_set();
             }
         }
@@ -3126,7 +4013,7 @@ pub fn run() {
             let auto_sleep_mins = saved_settings
                 .get("auto_sleep_minutes")
                 .and_then(|v| v.parse::<u64>().ok())
-                .unwrap_or(3);
+                .unwrap_or(2);
             let mono_google = saved_settings
                 .get("mono_google")
                 .map(|v| v != "0")
@@ -3189,6 +4076,7 @@ pub fn run() {
                 lockdown_mode: AtomicBool::new(lockdown_mode),
                 launch_url: Mutex::new(cli_launch_url),
                 last_verified_update: Mutex::new(None),
+                pending_detached_tabs: Mutex::new(HashMap::new()),
             });
 
             let intro_style = read_saved_intro_style(&saved_settings);
@@ -3241,6 +4129,16 @@ pub fn run() {
             get_live_memory_stats,
             capture_active_tab_screenshot,
             open_screenshot_file,
+            toggle_tab_pip,
+            probe_tab_drop_target,
+            clear_tab_dock_previews,
+            update_tab_drag_pill,
+            hide_tab_drag_pill,
+            move_window_to_cursor,
+            begin_window_tab_drag,
+            attach_tab_to_window,
+            take_detached_tab_init,
+            detach_tab_to_new_window,
             toggle_reader_mode,
             set_auto_sleep_minutes,
             set_theme_preferences,
@@ -3338,23 +4236,148 @@ mod tests {
     use super::*;
 
     #[test]
-    fn intro_style_supports_all_seven_styles_including_singularity() {
-        assert_eq!(normalize_intro_style("yinyang"), "yinyang");
-        assert_eq!(normalize_intro_style("eclipse"), "eclipse");
-        assert_eq!(normalize_intro_style("curtain"), "curtain");
-        assert_eq!(normalize_intro_style("iris"), "iris");
-        assert_eq!(normalize_intro_style("wave"), "wave");
-        assert_eq!(normalize_intro_style("slice"), "slice");
-        assert_eq!(normalize_intro_style("singularity"), "singularity");
-        assert_eq!(normalize_intro_style("  SINGULARITY "), "singularity");
+    fn intro_style_supports_all_seventeen_styles_off_and_invalid_fallback() {
+        const ALL_17_STYLES: [&str; 17] = [
+            "yinyang",
+            "eclipse",
+            "curtain",
+            "iris",
+            "wave",
+            "slice",
+            "singularity",
+            "rift",
+            "cyberpulse",
+            "sakura",
+            "shatter",
+            "origami",
+            "aurora",
+            "clockwork",
+            "phoenix",
+            "vortex",
+            "inkdrop",
+        ];
+        assert_eq!(ALL_17_STYLES.len(), 17);
+        for style in ALL_17_STYLES {
+            assert_eq!(normalize_intro_style(style), style);
+            assert_eq!(
+                normalize_intro_style(&format!("  {}  ", style.to_uppercase())),
+                style
+            );
+        }
+
         assert_eq!(normalize_intro_style("off"), "off");
+        assert_eq!(normalize_intro_style("  OFF "), "off");
+        assert_eq!(normalize_intro_style(""), "yinyang");
         assert_eq!(normalize_intro_style("unknown-style"), "yinyang");
+        assert_eq!(normalize_intro_style("prism"), "yinyang");
+        assert_eq!(normalize_intro_style("yinyang;drop"), "yinyang");
 
         let mut settings = HashMap::new();
+        assert_eq!(read_saved_intro_style(&settings), "yinyang");
         settings.insert(
             "appearance_cfg".into(),
             r#"{"introStyle":"singularity"}"#.into(),
         );
         assert_eq!(read_saved_intro_style(&settings), "singularity");
+        settings.insert(
+            "appearance_cfg".into(),
+            r#"{"introStyle":"inkdrop"}"#.into(),
+        );
+        assert_eq!(read_saved_intro_style(&settings), "inkdrop");
+        settings.insert("appearance_cfg".into(), r#"{"introStyle":"off"}"#.into());
+        assert_eq!(read_saved_intro_style(&settings), "off");
+        settings.insert("appearance_cfg".into(), "not-json".into());
+        assert_eq!(read_saved_intro_style(&settings), "yinyang");
+    }
+
+    #[test]
+    fn tab_transfer_url_validation_blocks_dangerous_schemes_and_upgrades_https() {
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("", true).unwrap(),
+            "kuro://newtab"
+        );
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("  KURO://NEWTAB ", true).unwrap(),
+            "kuro://newtab"
+        );
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("github.com", true).unwrap(),
+            "https://github.com"
+        );
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("http://example.com/a", true).unwrap(),
+            "https://example.com/a"
+        );
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("http://example.com/a", false).unwrap(),
+            "http://example.com/a"
+        );
+        assert_eq!(
+            validate_and_normalize_tab_transfer_url("http://localhost:3000/test", true).unwrap(),
+            "http://localhost:3000/test"
+        );
+        // Must reject dangerous schemes BEFORE normalize_url could rewrite them into https://...
+        assert!(validate_and_normalize_tab_transfer_url("javascript:alert(1)", true).is_err());
+        assert!(validate_and_normalize_tab_transfer_url("file:///C:/Windows/win.ini", true).is_err());
+        assert!(
+            validate_and_normalize_tab_transfer_url("data:text/html,foo.bar", true).is_err()
+        );
+        assert!(validate_and_normalize_tab_transfer_url("ms-msdt:/id", true).is_err());
+    }
+
+    #[test]
+    fn tab_dock_validation_incognito_isolation_and_drop_rect_hit_testing() {
+        // Same window rejected
+        assert!(validate_tab_dock_target("main", "main", false).is_err());
+        assert!(validate_tab_dock_target("incognito-1", "incognito-1", true).is_err());
+        // Cross normal <-> incognito rejected
+        assert!(validate_tab_dock_target("main", "incognito-1", true).is_err());
+        assert!(validate_tab_dock_target("incognito-1", "main", false).is_err());
+        // Same-profile cross-window allowed
+        assert!(validate_tab_dock_target("main", "window-1", false).is_ok());
+        assert!(validate_tab_dock_target("incognito-1", "incognito-2", true).is_ok());
+
+        // client_x sanitization against NaN / Infinity / negative values
+        assert_eq!(sanitize_dock_client_x(240.5), 240.5);
+        assert_eq!(sanitize_dock_client_x(-50.0), 0.0);
+        assert_eq!(sanitize_dock_client_x(f64::NAN), 0.0);
+        assert_eq!(sanitize_dock_client_x(f64::INFINITY), 0.0);
+
+        // Drop-band hit testing (standard 100% DPI, 125% DPI, and negative-coord left monitor)
+        let hit = hit_test_tab_drop_rect(500, 140, 100, 100, 1200, 1.0).unwrap();
+        assert!((hit.0 - 400.0).abs() < 0.01);
+        assert!((hit.1 - (400.0 / 1200.0)).abs() < 0.001);
+
+        // Slightly above top border (-20px) still inside -26px grace margin
+        assert!(hit_test_tab_drop_rect(300, 80, 100, 100, 1200, 1.0).is_some());
+        // Below 118px dock band misses
+        assert!(hit_test_tab_drop_rect(300, 260, 100, 100, 1200, 1.0).is_none());
+        // Negative-coord left monitor hit test
+        let left_hit = hit_test_tab_drop_rect(-1400, 40, -1920, 0, 1920, 1.25).unwrap();
+        assert!((left_hit.0 - (520.0 / 1.25)).abs() < 0.01);
+        assert!(left_hit.1 > 0.25 && left_hit.1 < 0.30);
+
+        // DetachedTabInit preserves pinned + muted cleanly
+        let init = DetachedTabInit {
+            url: "https://rust-lang.org".into(),
+            title: "Rust".into(),
+            favicon: String::new(),
+            muted: true,
+            pinned: true,
+        };
+        assert!(init.muted && init.pinned);
+    }
+
+    #[test]
+    fn startup_and_security_invariants_remain_locked() {
+        let full_src = include_str!("lib.rs");
+        let prod_src = full_src.split("#[cfg(test)]").next().unwrap_or(full_src);
+        assert!(prod_src.contains("storage::deactivate_all_proxies(&conn);"));
+        assert!(!prod_src.contains("fn get_media_tabs("));
+        assert!(!prod_src.contains("fn toggle_tab_media_play("));
+        assert!(!prod_src.contains("struct MediaTabInfo"));
+        assert!(prod_src.contains("fn toggle_tab_pip("));
+        assert!(prod_src.contains(".incognito(incognito)"));
+        assert!(prod_src.contains("muted: Option<bool>"));
     }
 }

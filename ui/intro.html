@@ -36,13 +36,13 @@
       const canvas = document.getElementById('c');
       const ctx = canvas.getContext('2d', { alpha: true });
 
-      let W = window.innerWidth;
-      let H = window.innerHeight;
+      let W = Math.max(1, window.innerWidth || 1);
+      let H = Math.max(1, window.innerHeight || 1);
       let DPR = Math.min(2, window.devicePixelRatio || 1);
 
       function resize() {
-        W = window.innerWidth;
-        H = window.innerHeight;
+        W = Math.max(1, window.innerWidth || 1);
+        H = Math.max(1, window.innerHeight || 1);
         DPR = Math.min(2, window.devicePixelRatio || 1);
         canvas.width = Math.max(1, Math.floor(W * DPR));
         canvas.height = Math.max(1, Math.floor(H * DPR));
@@ -118,9 +118,10 @@
       }
 
       function drawWordmark(cx, y, alpha, scale = 1, tracking = 14) {
-        if (alpha <= 0.01) return;
+        const a = clamp01(alpha);
+        if (a <= 0.01) return;
         ctx.save();
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = a;
         ctx.translate(cx, y);
         ctx.scale(scale, scale);
         ctx.font = '600 15px "Segoe UI Variable", "Segoe UI", sans-serif';
@@ -146,9 +147,10 @@
       }
 
       function drawBrushedK(cx, cy, size, alpha) {
-        if (alpha <= 0.01) return;
+        const a = clamp01(alpha);
+        if (a <= 0.01) return;
         ctx.save();
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = a;
         ctx.translate(cx, cy);
         const s = size / 24;
         ctx.scale(s, s);
@@ -903,9 +905,10 @@
 
           // Central blooming K crest
           const kVis = easeOutBack(seg(t, 0.36, 0.68)) * (1 - easeOutCubic(seg(t, 0.92, 1.18)));
-          if (kVis > 0.01) {
-            drawBrushedK(cx, cy - 10, 62 * (0.7 + 0.3 * kVis), kVis);
-            drawWordmark(cx, cy + 52, kVis, 1, 15);
+          const kAlpha = clamp01(kVis);
+          if (kAlpha > 0.01) {
+            drawBrushedK(cx, cy - 10, 62 * (0.7 + 0.3 * kVis), kAlpha);
+            drawWordmark(cx, cy + 52, kAlpha, 1, 15);
           }
         }
         return t >= 1.68;
@@ -1402,6 +1405,1290 @@
         return t >= 1.78;
       }
 
+      // =========================================================================
+      // SHARED AAA CINEMATIC HELPERS (Localized Obsidian Aura, 3D Medallion,
+      // Anamorphic Flare & Full-Screen "Screen-Eating" Obsidian/Pearl Portal Wave)
+      // =========================================================================
+      function drawObsidianAura(cx, cy, radius, alpha) {
+        if (alpha <= 0.01) return;
+        const ag = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(20, radius));
+        ag.addColorStop(0, `rgba(3, 3, 7, ${(alpha * 0.94).toFixed(3)})`);
+        ag.addColorStop(0.52, `rgba(7, 7, 13, ${(alpha * 0.56).toFixed(3)})`);
+        ag.addColorStop(1, 'rgba(3, 3, 7, 0)');
+        ctx.fillStyle = ag;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      function drawKuroCrest3D(cx, cy, r, alpha, rot = 0) {
+        const a = clamp01(alpha);
+        if (a <= 0.01 || r <= 2) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = a;
+
+        // Soft outer luminous halo
+        const halo = ctx.createRadialGradient(0, 0, r * 0.72, 0, 0, r * 1.9);
+        halo.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+        halo.addColorStop(0.45, 'rgba(210, 215, 232, 0.16)');
+        halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3D beveled obsidian core sphere
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        const coreG = ctx.createRadialGradient(-r * 0.28, -r * 0.28, r * 0.08, 0, 0, r);
+        coreG.addColorStop(0, '#23232F');
+        coreG.addColorStop(0.45, '#0A0A10');
+        coreG.addColorStop(1, '#020205');
+        ctx.fillStyle = coreG;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+        ctx.shadowBlur = 30;
+        ctx.fill();
+
+        // Liquid-chrome specular outer rim
+        ctx.save();
+        ctx.rotate(rot);
+        const rimG = ctx.createLinearGradient(-r, -r, r, r);
+        rimG.addColorStop(0, '#FFFFFF');
+        rimG.addColorStop(0.35, '#B6B9C8');
+        rimG.addColorStop(0.68, '#464856');
+        rimG.addColorStop(1, '#F5F5FA');
+        ctx.strokeStyle = rimG;
+        ctx.lineWidth = Math.max(1.8, r * 0.055);
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+        ctx.shadowBlur = 16;
+        ctx.stroke();
+
+        // Subtle inner precision hairline
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.84, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+        drawBrushedK(cx, cy, r * 0.98, alpha);
+      }
+
+      function drawAnamorphicFlare(cx, cy, intensity, tilt = 0) {
+        if (intensity <= 0.01) return;
+        ctx.save();
+        const fr = 56 + intensity * 260;
+        const fg = ctx.createRadialGradient(cx, cy, 1, cx, cy, fr);
+        fg.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, intensity * 1.15).toFixed(3)})`);
+        fg.addColorStop(0.28, `rgba(242, 244, 252, ${(intensity * 0.78).toFixed(3)})`);
+        fg.addColorStop(0.65, `rgba(195, 200, 220, ${(intensity * 0.22).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, fr, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        const sw = 260 + intensity * Math.max(W * 0.62, 620);
+        const sg = ctx.createLinearGradient(-sw, 0, sw, 0);
+        sg.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        sg.addColorStop(0.32, `rgba(232, 236, 250, ${(intensity * 0.56).toFixed(3)})`);
+        sg.addColorStop(0.5, `rgba(255, 255, 255, ${intensity.toFixed(3)})`);
+        sg.addColorStop(0.68, `rgba(232, 236, 250, ${(intensity * 0.56).toFixed(3)})`);
+        sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(-sw, -3.2 * intensity, sw * 2, 6.4 * intensity);
+        ctx.restore();
+      }
+
+      function drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, baseR = 46) {
+        if (pBurst <= 0.005 || pFade >= 0.99) return;
+        const alpha = 1 - pFade;
+        const r = baseR + pBurst * (maxDiag * 1.24);
+        const bandW = Math.max(3, (96 + 150 * Math.sin(pBurst * Math.PI)) * alpha);
+
+        ctx.save();
+        // Outer deep obsidian devouring wave swallowing the desktop
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(4, 4, 8, ${(alpha * 0.94).toFixed(3)})`;
+        ctx.lineWidth = bandW;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+        ctx.shadowBlur = 46;
+        ctx.stroke();
+
+        // Blinding pearl-white cutting inner edge
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2, r - bandW * 0.36), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.8, 6.5 * (1 - pFade * 0.52));
+        ctx.shadowColor = '#FFFFFF';
+        ctx.shadowBlur = 36;
+        ctx.stroke();
+
+        // Secondary liquid-silver echo ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.79, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(232, 236, 248, ${(alpha * 0.44).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.shadowBlur = 12;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      /* =====================================================================
+       * STYLE 8: RIFT (РАЗЛОМ / МОЛНИЯ) — Full-screen dimensional lightning tear
+       * ===================================================================== */
+      const RIFT_PTS = Array.from({ length: 27 }, (_, i) => ({
+        u: i / 26,
+        j: (i === 0 || i === 26) ? 0 : (rand() - 0.5) * 2.2
+      }));
+      const RIFT_BRANCHES = Array.from({ length: 14 }, (_, i) => ({
+        u: 0.08 + (i / 13) * 0.84,
+        side: i % 2 === 0 ? 1 : -1,
+        len: 95 + rand() * 190,
+        bend: (rand() - 0.5) * 0.9,
+        w: 1.2 + rand() * 1.6
+      }));
+      const RIFT_SPARKS = Array.from({ length: 130 }, () => ({
+        u: 0.06 + rand() * 0.88,
+        side: rand() > 0.5 ? 1 : -1,
+        spd: 240 + rand() * 820,
+        angOff: (rand() - 0.5) * 1.15,
+        sz: 1.2 + rand() * 2.8,
+        bright: 0.45 + rand() * 0.55
+      }));
+
+      function renderRift(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pStrike = easeOutQuint(seg(t, 0.0, 0.36));
+        const pCharge = seg(t, 0.32, 0.86);
+        const pTear = easeInOutCubic(seg(t, 0.78, 1.44));
+        const pFlash = Math.sin(seg(t, 0.86, 1.30) * Math.PI);
+        const pFade = easeOutCubic(seg(t, 1.24, 1.78));
+
+        if (t >= 1.12) triggerReveal();
+
+        drawObsidianAura(cx, cy, 260 + pTear * maxDiag * 0.95, (1 - pFade) * (0.48 * pStrike + 0.36 * Math.sin(pTear * Math.PI)));
+
+        const x0 = cx - W * 0.48, y0 = cy - H * 0.46;
+        const x1 = cx + W * 0.48, y1 = cy + H * 0.46;
+        const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1;
+        const nx = -dy / L, ny = dx / L;
+        const alpha = 1 - pFade;
+
+        if (alpha > 0.01) {
+          const gap = 8 + pCharge * 22 + pTear * maxDiag * 0.92;
+          const jitterAmp = (28 + pCharge * 18) * (1 - pTear * 0.55);
+
+          // Expanding obsidian void chasm tearing the desktop cleanly in two halves!
+          if (pTear > 0.01 || pCharge > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = alpha * (0.94 * (1 - pTear * 0.65));
+            ctx.beginPath();
+            for (let i = 0; i < RIFT_PTS.length; i++) {
+              const pt = RIFT_PTS[i];
+              const bell = Math.pow(Math.sin(pt.u * Math.PI), 0.75);
+              const off = pt.j * jitterAmp * bell + gap * bell;
+              const px = x0 + dx * pt.u + nx * off, py = y0 + dy * pt.u + ny * off;
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            for (let i = RIFT_PTS.length - 1; i >= 0; i--) {
+              const pt = RIFT_PTS[i];
+              const bell = Math.pow(Math.sin(pt.u * Math.PI), 0.75);
+              const off = pt.j * jitterAmp * bell - gap * bell;
+              ctx.lineTo(x0 + dx * pt.u + nx * off, y0 + dy * pt.u + ny * off);
+            }
+            ctx.closePath();
+            const voidG = ctx.createRadialGradient(cx, cy, 10, cx, cy, gap + 120);
+            voidG.addColorStop(0, '#020205');
+            voidG.addColorStop(0.75, '#07070D');
+            voidG.addColorStop(1, '#12121B');
+            ctx.fillStyle = voidG;
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+            ctx.shadowBlur = 42;
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Twin high-voltage white-chrome plasma walls ripping outward
+          const traceEdge = (side) => {
+            ctx.beginPath();
+            for (let i = 0; i < RIFT_PTS.length; i++) {
+              const pt = RIFT_PTS[i];
+              if (pt.u > pStrike + 0.05) break;
+              const u = Math.min(pt.u, pStrike);
+              const bell = Math.pow(Math.sin(u * Math.PI), 0.75);
+              const vib = Math.sin(t * 58 + i * 2.1) * (4.5 * (1 - pTear * 0.7));
+              const off = (pt.j * jitterAmp + vib + side * gap) * bell;
+              const px = x0 + dx * u + nx * off, py = y0 + dy * u + ny * off;
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+          };
+
+          for (const side of [-1, 1]) {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            // Thick dark shadow casing
+            traceEdge(side);
+            ctx.strokeStyle = `rgba(4, 4, 9, ${(alpha * 0.88).toFixed(3)})`;
+            ctx.lineWidth = Math.max(4, 24 + 38 * pTear);
+            ctx.shadowColor = 'rgba(0,0,0,0.9)';
+            ctx.shadowBlur = 30;
+            ctx.stroke();
+
+            // Outer chrome corona
+            ctx.strokeStyle = 'rgba(218, 224, 246, 0.72)';
+            ctx.lineWidth = 8.5 * (1 - pFade * 0.5);
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 34;
+            ctx.stroke();
+
+            // Blinding core plasma filament
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3.0;
+            ctx.shadowBlur = 16;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Fractal electric sub-branches snapping across the desktop
+          const brVis = Math.sin(clamp01(seg(t, 0.06, 1.05)) * Math.PI) * alpha;
+          if (brVis > 0.02) {
+            ctx.save();
+            ctx.lineCap = 'round';
+            for (const b of RIFT_BRANCHES) {
+              if (b.u > pStrike) continue;
+              const bell = Math.pow(Math.sin(b.u * Math.PI), 0.75);
+              const bx = x0 + dx * b.u + nx * (b.side * gap * 0.9 * bell);
+              const by = y0 + dy * b.u + ny * (b.side * gap * 0.9 * bell);
+              const dirA = Math.atan2(ny * b.side, nx * b.side) + b.bend;
+              const mx = bx + Math.cos(dirA + 0.25) * b.len * 0.48;
+              const my = by + Math.sin(dirA + 0.25) * b.len * 0.48;
+              const ex = bx + Math.cos(dirA - 0.14) * b.len;
+              const ey = by + Math.sin(dirA - 0.14) * b.len;
+              ctx.globalAlpha = brVis * 0.9;
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = b.w;
+              ctx.shadowColor = '#FFFFFF';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              ctx.moveTo(bx, by); ctx.lineTo(mx, my); ctx.lineTo(ex, ey);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // 130 streaked high-velocity electric sparks erupting from the tear
+          const spT = seg(t, 0.18, 1.65);
+          if (spT > 0) {
+            ctx.save();
+            ctx.lineCap = 'round';
+            for (const sp of RIFT_SPARKS) {
+              const dist = sp.spd * spT * (0.35 + 0.65 * pTear);
+              const ang = Math.atan2(ny * sp.side, nx * sp.side) + sp.angOff;
+              const sx = x0 + dx * sp.u + Math.cos(ang) * dist;
+              const sy = y0 + dy * sp.u + Math.sin(ang) * dist;
+              const tx = sx - Math.cos(ang) * (14 + 26 * pTear);
+              const ty = sy - Math.sin(ang) * (14 + 26 * pTear);
+              ctx.globalAlpha = sp.bright * (1 - spT * 0.85) * alpha;
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = sp.sz * 0.8;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty); ctx.lineTo(sx, sy);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
+
+        const crestVis = easeOutBack(seg(t, 0.34, 0.72)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy, 56 * Math.max(0.2, crestVis) * (1 + pTear * 0.8), clamp01(crestVis), t * 1.4);
+        drawAnamorphicFlare(cx, cy, pFlash, Math.atan2(dy, dx));
+        drawScreenEatingWave(cx, cy, maxDiag, pTear, pFade, 36);
+
+        const wordA = easeOutCubic(seg(t, 0.34, 0.62)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + Math.min(186, H * 0.22), wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 9: CYBER PULSE (КИБЕР-ПУЛЬС) — 3D Holographic Gyroscope & Sonar
+       * ===================================================================== */
+      const CYBER_NODES = Array.from({ length: 120 }, () => ({
+        ang: rand() * Math.PI * 2,
+        r0: 260 + rand() * 520,
+        rT: 88 + rand() * 118,
+        omega: (rand() > 0.5 ? 1 : -1) * (0.9 + rand() * 2.1),
+        squash: 0.32 + rand() * 0.58,
+        tilt: (rand() - 0.5) * 1.4,
+        sz: 1.1 + rand() * 2.4,
+        burstSpd: 320 + rand() * 900
+      }));
+
+      function renderCyberPulse(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const R = Math.min(W, H) * 0.19;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pForm = easeOutQuint(seg(t, 0.0, 0.62));
+        const pLock = easeInOutCubic(seg(t, 0.52, 1.02));
+        const pFlash = Math.sin(seg(t, 0.94, 1.32) * Math.PI);
+        const pBurst = easeInOutCubic(seg(t, 0.98, 1.56));
+        const pFade = easeOutCubic(seg(t, 1.28, 1.78));
+
+        if (t >= 1.14) triggerReveal();
+
+        drawObsidianAura(cx, cy, 270 + pBurst * maxDiag * 0.9, (1 - pFade) * (0.50 * pForm + 0.35 * Math.sin(pBurst * Math.PI)));
+
+        const hudVis = pForm * (1 - easeOutCubic(seg(t, 1.04, 1.32)));
+        if (hudVis > 0.01) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.globalAlpha = hudVis;
+
+          // 3 Tilted 3D Gyroscope Chrome Orbital Rings spinning in 3 axes
+          const gyros = [
+            { rx: R * 1.22, ry: R * 0.44, rot: 0.38 + t * 0.7, spin: t * 2.6, w: 2.2 },
+            { rx: R * 1.14, ry: R * 0.48, rot: -0.62 - t * 0.55, spin: -t * 3.1, w: 1.8 },
+            { rx: R * 0.96, ry: R * 0.96, rot: t * 0.4, spin: t * 1.8, w: 1.4 }
+          ];
+          for (const g of gyros) {
+            ctx.save();
+            ctx.rotate(g.rot);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, g.rx * (0.7 + 0.3 * pForm), g.ry * (0.7 + 0.3 * pForm), 0, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+            ctx.lineWidth = g.w;
+            ctx.stroke();
+
+            // Glowing plasma arc racing along the gyroscope ellipse
+            ctx.beginPath();
+            ctx.ellipse(0, 0, g.rx * (0.7 + 0.3 * pForm), g.ry * (0.7 + 0.3 * pForm), 0, g.spin, g.spin + 1.35);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = g.w + 1.2;
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 18;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Precision 60-tick tactical compass dial + volumetric sweeping radar beam
+          const dialR = R * 1.04;
+          ctx.save();
+          ctx.rotate(t * 4.4 - Math.PI * 0.5);
+          const cone = ctx.createLinearGradient(0, 0, dialR, 0);
+          cone.addColorStop(0, 'rgba(255,255,255,0.34)');
+          cone.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = cone;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, dialR, -0.58, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2;
+          ctx.shadowColor = '#FFFFFF';
+          ctx.shadowBlur = 16;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(dialR, 0); ctx.stroke();
+          ctx.restore();
+
+          for (let i = 0; i < 60; i++) {
+            const a = (i / 60) * Math.PI * 2 - t * 0.45;
+            const maj = i % 5 === 0;
+            const r0 = dialR * (maj ? 0.90 : 0.95);
+            const r1 = dialR * (maj ? 1.07 : 1.01);
+            ctx.strokeStyle = maj ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.32)';
+            ctx.lineWidth = maj ? 1.8 : 1;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+            ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+            ctx.stroke();
+          }
+
+          // 4 heavy chrome corner lock brackets snapping tight onto the core
+          const brD = R * (1.58 - 0.42 * pLock);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 3.0;
+          ctx.shadowColor = '#FFFFFF';
+          ctx.shadowBlur = 18;
+          for (let q = 0; q < 4; q++) {
+            ctx.save();
+            ctx.rotate(q * Math.PI * 0.5 + Math.PI * 0.25);
+            ctx.beginPath();
+            ctx.moveTo(brD - 22, -14); ctx.lineTo(brD, 0); ctx.lineTo(brD - 22, 14);
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+
+        // 120 orbital data particles with motion trails
+        const partVis = 1 - pFade;
+        if (partVis > 0.01) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (const n of CYBER_NODES) {
+            let px, py, tx, ty, a;
+            if (pBurst < 0.01) {
+              const r = n.r0 * (1 - pForm) + n.rT * pForm * (1 - pLock * 0.22);
+              const ang = n.ang + t * n.omega;
+              const lx = Math.cos(ang) * r, ly = Math.sin(ang) * r * n.squash;
+              const c = Math.cos(n.tilt), s = Math.sin(n.tilt);
+              px = cx + lx * c - ly * s; py = cy + lx * s + ly * c;
+              const plx = Math.cos(ang - 0.14) * r, ply = Math.sin(ang - 0.14) * r * n.squash;
+              tx = cx + plx * c - ply * s; ty = cy + plx * s + ply * c;
+              a = pForm * 0.85;
+            } else {
+              const d = R * 0.6 + pBurst * n.burstSpd;
+              const ang = n.ang + pBurst * 1.4;
+              px = cx + Math.cos(ang) * d; py = cy + Math.sin(ang) * d;
+              tx = cx + Math.cos(ang) * Math.max(4, d - 34); ty = cy + Math.sin(ang) * Math.max(4, d - 34);
+              a = partVis * 0.92;
+            }
+            ctx.strokeStyle = `rgba(240, 244, 255, ${(a * 0.55).toFixed(3)})`;
+            ctx.lineWidth = n.sz * 0.7;
+            ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(px, py); ctx.stroke();
+            ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
+            ctx.beginPath(); ctx.arc(px, py, n.sz * 0.7, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        drawKuroCrest3D(cx, cy, 62 * (0.65 + 0.35 * pForm) * (1 + pBurst * 0.9), hudVis, -t * 1.2);
+        drawAnamorphicFlare(cx, cy, pFlash, 0);
+        drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, R * 0.68);
+
+        const wordA = easeOutCubic(seg(t, 0.24, 0.54)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + R + 54, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 10: SAKURA ASH (ПЕПЕЛ САКУРЫ) — 140 3D Petals Typhoon & Crest
+       * ===================================================================== */
+      const SAKURA_PETALS = Array.from({ length: 140 }, (_, i) => ({
+        isDark: i % 3 === 0,
+        ang: rand() * Math.PI * 2,
+        r0: 260 + rand() * 580,
+        rOrbit: 78 + rand() * 145,
+        size: 5.5 + rand() * 10.5,
+        spin: (rand() - 0.5) * 7.0,
+        phase: rand() * Math.PI * 2,
+        burstSpd: 360 + rand() * 960,
+        bright: 0.6 + rand() * 0.4
+      }));
+
+      function renderSakura(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pForm = easeOutQuint(seg(t, 0.0, 0.74));
+        const pSwirl = seg(t, 0.25, 1.0);
+        const pFlash = Math.sin(seg(t, 0.92, 1.30) * Math.PI);
+        const pBurst = easeInOutCubic(seg(t, 0.96, 1.62));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.14) triggerReveal();
+
+        drawObsidianAura(cx, cy, 260 + pBurst * maxDiag * 0.92, (1 - pFade) * (0.48 * pForm + 0.36 * Math.sin(pBurst * Math.PI)));
+
+        // Swirling wind ribbons in the typhoon
+        const windA = pForm * (1 - pFade) * (1 - pBurst * 0.45);
+        if (windA > 0.02) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          for (let k = 0; k < 4; k++) {
+            const rW = (105 + k * 42) * (1 + pBurst * 1.8);
+            const a0 = t * (2.4 - k * 0.3) + k * 1.57;
+            ctx.beginPath();
+            ctx.arc(0, 0, rW, a0, a0 + 2.1);
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(windA * (0.58 - k * 0.11)).toFixed(3)})`;
+            ctx.lineWidth = 2.6 - k * 0.4;
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 14;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 140 dual-tone 3D-tumbling obsidian & liquid-silver sakura petals
+        const pVis = 1 - pFade;
+        if (pVis > 0.01) {
+          for (const p of SAKURA_PETALS) {
+            const theta = p.ang + pForm * 3.4 + pSwirl * 2.2 + pBurst * 2.4;
+            const r = (p.r0 * (1 - pForm) + p.rOrbit * pForm) + pBurst * p.burstSpd;
+            const px = cx + Math.cos(theta) * r;
+            const py = cy + Math.sin(theta) * r;
+            const tumble = Math.cos(t * 5.2 + p.phase);
+            const a = p.bright * Math.min(1, pForm * 2.2) * pVis;
+            if (a <= 0.015) continue;
+
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(theta + t * p.spin);
+            ctx.scale(1 + pBurst * 0.45, Math.max(0.24, Math.abs(tumble)));
+            ctx.globalAlpha = a;
+            const s = p.size;
+            ctx.beginPath();
+            ctx.moveTo(0, -s);
+            ctx.bezierCurveTo(s * 0.9, -s * 0.45, s * 0.8, s * 0.65, 0, s);
+            ctx.bezierCurveTo(-s * 0.8, s * 0.65, -s * 0.9, -s * 0.45, 0, -s);
+            if (p.isDark) {
+              ctx.fillStyle = '#090910';
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+            } else {
+              const g = ctx.createLinearGradient(-s, -s, s, s);
+              g.addColorStop(0, '#FFFFFF');
+              g.addColorStop(0.6, '#E2E4EE');
+              g.addColorStop(1, '#A6AAB8');
+              ctx.fillStyle = g;
+              ctx.shadowColor = 'rgba(255,255,255,0.65)';
+              ctx.shadowBlur = 12;
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        const crestA = easeOutBack(seg(t, 0.24, 0.62)) * (1 - easeOutCubic(seg(t, 1.02, 1.30)));
+        drawKuroCrest3D(cx, cy, 66 * Math.max(0.2, crestA) * (1 + pBurst * 1.1), clamp01(crestA), t * 1.6);
+        drawAnamorphicFlare(cx, cy, pFlash, -0.18);
+        drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, 58);
+
+        const wordA = easeOutCubic(seg(t, 0.28, 0.58)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + 162, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 11: SHATTER (ОСКОЛКИ СТЕКЛА) — Sculpted 3D Monolith Detonation
+       * ===================================================================== */
+      const SHATTER_SHARDS = Array.from({ length: 42 }, (_, i) => {
+        const ring = i < 16 ? 0 : 1;
+        const n = ring === 0 ? 16 : 26;
+        const idx = ring === 0 ? i : i - 16;
+        const a0 = (idx / n) * Math.PI * 2 + (ring * 0.12);
+        const a1 = ((idx + 1) / n) * Math.PI * 2 + (ring * 0.12);
+        const mid = (a0 + a1) * 0.5;
+        return {
+          a0, a1, mid,
+          rIn: ring === 0 ? 14 : 76,
+          rOut: ring === 0 ? 78 : 138 + rand() * 32,
+          spd: (ring === 0 ? 0.85 : 1.15) * (340 + rand() * 680),
+          rotSpd: (rand() - 0.5) * 6.8,
+          isChrome: i % 3 === 0,
+          glintPhase: rand() * Math.PI * 2
+        };
+      });
+
+      function renderShatter(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pForm = easeOutBack(seg(t, 0.0, 0.48));
+        const pCrack = easeInOutCubic(seg(t, 0.42, 0.92));
+        const pFlash = Math.sin(seg(t, 0.88, 1.26) * Math.PI);
+        const pExplode = easeOutQuint(seg(t, 0.92, 1.72));
+        const pFade = easeOutCubic(seg(t, 1.24, 1.78));
+
+        if (t >= 1.10) triggerReveal();
+
+        drawObsidianAura(cx, cy, 260 + pExplode * maxDiag * 0.92, (1 - pFade) * (0.50 * clamp01(pForm) + 0.36 * Math.sin(pExplode * Math.PI)));
+
+        const alpha = 1 - pFade;
+        if (alpha > 0.01) {
+          for (const sh of SHATTER_SHARDS) {
+            const fly = pExplode * sh.spd;
+            const crackGap = pCrack * (sh.rIn < 40 ? 4 : 9);
+            const ox = cx + Math.cos(sh.mid) * (fly + crackGap);
+            const oy = cy + Math.sin(sh.mid) * (fly + crackGap);
+            const sc = Math.max(0.01, pForm) * (1 + pExplode * 0.35);
+
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(pExplode * sh.rotSpd);
+            ctx.scale(sc, sc * (1 - Math.abs(Math.sin(pExplode * 4 + sh.glintPhase)) * 0.45 * pExplode));
+            ctx.globalAlpha = alpha;
+
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(sh.mid) * sh.rIn, Math.sin(sh.mid) * sh.rIn);
+            ctx.lineTo(Math.cos(sh.a0) * sh.rOut, Math.sin(sh.a0) * sh.rOut);
+            ctx.lineTo(Math.cos(sh.a1) * sh.rOut, Math.sin(sh.a1) * sh.rOut);
+            ctx.closePath();
+
+            const spec = 0.5 + 0.5 * Math.sin(t * 7 + sh.glintPhase);
+            if (sh.isChrome) {
+              const g = ctx.createLinearGradient(-sh.rOut, -sh.rOut, sh.rOut, sh.rOut);
+              g.addColorStop(0, '#FFFFFF');
+              g.addColorStop(0.5, '#C8CCD8');
+              g.addColorStop(1, '#585C6C');
+              ctx.fillStyle = g;
+            } else {
+              const v = Math.round(12 + spec * 26);
+              ctx.fillStyle = `rgba(${v}, ${v}, ${v + 8}, 0.94)`;
+            }
+            ctx.shadowColor = 'rgba(0,0,0,0.88)';
+            ctx.shadowBlur = 18;
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.38 + 0.62 * pCrack).toFixed(3)})`;
+            ctx.lineWidth = 1.2 + 1.8 * pCrack;
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 16 * pCrack;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        const kA = easeOutCubic(seg(t, 0.2, 0.5)) * (1 - easeOutCubic(seg(t, 0.98, 1.24)));
+        drawKuroCrest3D(cx, cy, 52, kA, t * 0.9);
+        drawAnamorphicFlare(cx, cy, pFlash, 0.22);
+        drawScreenEatingWave(cx, cy, maxDiag, pExplode, pFade, 56);
+
+        const wordA = easeOutCubic(seg(t, 0.24, 0.54)) * (1 - easeOutCubic(seg(t, 0.92, 1.14)));
+        drawWordmark(cx, cy + 178, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 12: ORIGAMI (ОРИГАМИ) — 12-Blade Mechanical Chrome Lotus Bloom
+       * ===================================================================== */
+      function renderOrigami(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const baseR = Math.min(W, H) * 0.21;
+        const pFold = easeOutQuint(seg(t, 0.0, 0.68));
+        const pCharge = seg(t, 0.56, 0.98);
+        const pFlash = Math.sin(seg(t, 0.92, 1.30) * Math.PI);
+        const pBloom = easeInOutCubic(seg(t, 0.94, 1.62));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.12) triggerReveal();
+
+        drawObsidianAura(cx, cy, 270 + pBloom * maxDiag * 0.92, (1 - pFade) * (0.50 * pFold + 0.35 * Math.sin(pBloom * Math.PI)));
+
+        const alpha = 1 - pFade;
+        const blades = 12;
+        if (alpha > 0.01) {
+          for (let layer = 0; layer < 2; layer++) {
+            const scL = layer === 0 ? 1.0 : 0.66;
+            const rotDir = layer === 0 ? 1 : -1;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(rotDir * (pFold * 0.85 + pCharge * 0.55 + pBloom * 1.45) + layer * (Math.PI / blades));
+            for (let i = 0; i < blades; i++) {
+              const a = (i / blades) * Math.PI * 2;
+              const spread = pBloom * maxDiag * (layer === 0 ? 0.85 : 0.55);
+              ctx.save();
+              ctx.rotate(a);
+              ctx.translate(spread, 0);
+              ctx.globalAlpha = alpha * pFold;
+
+              const fw = baseR * scL * (0.35 + 0.65 * pFold);
+              const fh = baseR * scL * (0.14 + 0.22 * pFold) * (1 - pBloom * 0.25);
+
+              // Deep obsidian lower fold
+              ctx.beginPath();
+              ctx.moveTo(12, 0); ctx.lineTo(fw * 0.72, -fh); ctx.lineTo(fw * 1.26, 0); ctx.closePath();
+              const darkG = ctx.createLinearGradient(0, -fh, fw * 1.26, 0);
+              darkG.addColorStop(0, '#07070C');
+              darkG.addColorStop(1, '#1B1B26');
+              ctx.fillStyle = darkG;
+              ctx.shadowColor = 'rgba(0,0,0,0.85)';
+              ctx.shadowBlur = 18;
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+
+              // Liquid chrome illuminated upper fold
+              ctx.beginPath();
+              ctx.moveTo(12, 0); ctx.lineTo(fw * 1.26, 0); ctx.lineTo(fw * 0.72, fh); ctx.closePath();
+              const litG = ctx.createLinearGradient(0, 0, fw * 1.26, fh);
+              litG.addColorStop(0, '#FFFFFF');
+              litG.addColorStop(0.55, '#D2D5E0');
+              litG.addColorStop(1, '#6E7284');
+              ctx.fillStyle = litG;
+              ctx.shadowColor = 'rgba(255,255,255,0.45)';
+              ctx.shadowBlur = 14;
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+            ctx.restore();
+          }
+        }
+
+        const crestA = easeOutCubic(seg(t, 0.26, 0.6)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy, 58 * (1 + pBloom * 0.85), crestA, t * 1.1);
+        drawAnamorphicFlare(cx, cy, pFlash, 0);
+        drawScreenEatingWave(cx, cy, maxDiag, pBloom, pFade, 60);
+
+        const wordA = easeOutCubic(seg(t, 0.26, 0.56)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + baseR + 58, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 13: AURORA (СЕВЕРНОЕ СИЯНИЕ) — Volumetric Silk Curtains & Pillars
+       * ===================================================================== */
+      const AURORA_STARS = Array.from({ length: 120 }, () => ({
+        x: (rand() - 0.5) * 1.05,
+        y: (rand() - 0.5) * 0.72,
+        r: 0.9 + rand() * 2.4,
+        ph: rand() * Math.PI * 2,
+        burstAng: rand() * Math.PI * 2,
+        burstSpd: 320 + rand() * 780
+      }));
+
+      function renderAurora(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pIn = easeOutQuint(seg(t, 0.0, 0.58));
+        const pFlash = Math.sin(seg(t, 0.92, 1.32) * Math.PI);
+        const pBurst = easeInOutCubic(seg(t, 0.96, 1.62));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.14) triggerReveal();
+
+        drawObsidianAura(cx, cy, 320 + pBurst * maxDiag * 0.95, (1 - pFade) * (0.50 * pIn + 0.36 * Math.sin(pBurst * Math.PI)));
+
+        const alpha = pIn * (1 - pFade);
+        if (alpha > 0.01) {
+          const span = Math.min(W * 0.92, 1280);
+          // Volumetric vertical silk curtains glowing downward & upward
+          for (let layer = 0; layer < 4; layer++) {
+            const yBase = cy + (layer - 1.5) * (24 + pBurst * 165);
+            const steps = 54;
+            const pts = [];
+            for (let i = 0; i <= steps; i++) {
+              const u = i / steps;
+              const env = Math.sin(u * Math.PI);
+              const x = cx - span * 0.5 + span * u;
+              const y = yBase + Math.sin(u * 5.5 + t * (2.2 + layer * 0.4) + layer * 1.4) * (54 + layer * 14) * env;
+              pts.push([x, y, env]);
+            }
+
+            // Soft silk vertical curtain drape
+            ctx.save();
+            ctx.globalAlpha = alpha * (0.28 + layer * 0.08);
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i <= steps; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+            for (let i = steps; i >= 0; i--) ctx.lineTo(pts[i][0], pts[i][1] - (85 + layer * 24) * pts[i][2]);
+            ctx.closePath();
+            const cg = ctx.createLinearGradient(cx, yBase - 140, cx, yBase + 40);
+            cg.addColorStop(0, 'rgba(255,255,255,0)');
+            cg.addColorStop(0.55, 'rgba(218,224,244,0.34)');
+            cg.addColorStop(1, 'rgba(255,255,255,0.88)');
+            ctx.fillStyle = cg;
+            ctx.fill();
+
+            // Luminous leading silk filament
+            ctx.globalAlpha = alpha * (0.55 + layer * 0.12);
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i <= steps; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3.2 - layer * 0.45;
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 24;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Twinkling monochrome stardust swept outward at climax
+          ctx.save();
+          for (const s of AURORA_STARS) {
+            const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 7 + s.ph));
+            const sx = cx + s.x * W + Math.cos(s.burstAng) * pBurst * s.burstSpd;
+            const sy = cy + s.y * H + Math.sin(s.burstAng) * pBurst * s.burstSpd;
+            ctx.globalAlpha = clamp01(alpha * tw * 0.85);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath(); ctx.arc(sx, sy, s.r, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        const crestA = easeOutCubic(seg(t, 0.22, 0.56)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy, 62 * (1 + pBurst * 0.9), crestA, t * 0.8);
+        drawAnamorphicFlare(cx, cy, pFlash, -0.06);
+        drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, 58);
+
+        const wordA = easeOutCubic(seg(t, 0.26, 0.56)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + 162, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 14: CLOCKWORK (ХРОНОМЕТР) — Luxury Swiss Skeleton Tourbillon
+       * ===================================================================== */
+      function drawGear3D(cx, cy, rOuter, rInner, teeth, rot, metallic) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        const step = (Math.PI * 2) / teeth;
+        for (let i = 0; i < teeth; i++) {
+          const a = i * step;
+          ctx.lineTo(Math.cos(a) * rInner, Math.sin(a) * rInner);
+          ctx.lineTo(Math.cos(a + step * 0.18) * rOuter, Math.sin(a + step * 0.18) * rOuter);
+          ctx.lineTo(Math.cos(a + step * 0.54) * rOuter, Math.sin(a + step * 0.54) * rOuter);
+          ctx.lineTo(Math.cos(a + step * 0.72) * rInner, Math.sin(a + step * 0.72) * rInner);
+        }
+        ctx.closePath();
+        if (metallic) {
+          const mg = ctx.createLinearGradient(-rOuter, -rOuter, rOuter, rOuter);
+          mg.addColorStop(0, '#FFFFFF');
+          mg.addColorStop(0.45, '#B8BCCB');
+          mg.addColorStop(0.8, '#4E5260');
+          mg.addColorStop(1, '#ECEDF6');
+          ctx.strokeStyle = mg;
+          ctx.lineWidth = 2.4;
+          ctx.fillStyle = 'rgba(12, 12, 18, 0.72)';
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(6, 6, 10, 0.88)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(245, 245, 250, 0.76)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+
+        // Precision skeleton wheel cutouts & 8 metallic spokes
+        ctx.beginPath();
+        ctx.arc(0, 0, rInner * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, rInner * 0.24, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let s = 0; s < 8; s++) {
+          const sa = (s / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(sa) * rInner * 0.24, Math.sin(sa) * rInner * 0.24);
+          ctx.lineTo(Math.cos(sa) * rInner * 0.78, Math.sin(sa) * rInner * 0.78);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function renderClockwork(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const R = Math.min(W, H) * 0.20;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pForm = easeOutQuint(seg(t, 0.0, 0.56));
+        const pLock = easeInOutCubic(seg(t, 0.12, 1.0));
+        const pFlash = Math.sin(seg(t, 0.94, 1.32) * Math.PI);
+        const pBurst = easeInOutCubic(seg(t, 0.98, 1.60));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.14) triggerReveal();
+
+        drawObsidianAura(cx, cy, 280 + pBurst * maxDiag * 0.92, (1 - pFade) * (0.52 * pForm + 0.36 * Math.sin(pBurst * Math.PI)));
+
+        const dialVis = pForm * (1 - easeOutCubic(seg(t, 1.04, 1.32)));
+        if (dialVis > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = dialVis;
+          const sc = (0.72 + 0.28 * pForm) * (1 + pBurst * 1.1);
+          ctx.translate(cx, cy);
+          ctx.scale(sc, sc);
+
+          // Beveled obsidian luxury watch bezel
+          ctx.beginPath();
+          ctx.arc(0, 0, R * 1.16, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(5, 5, 9, 0.88)';
+          ctx.shadowColor = 'rgba(0,0,0,0.95)';
+          ctx.shadowBlur = 34;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+          ctx.lineWidth = 2.6;
+          ctx.shadowColor = 'rgba(255,255,255,0.55)';
+          ctx.shadowBlur = 18;
+          ctx.stroke();
+
+          // Interlocking skeleton gears
+          drawGear3D(0, 0, R * 1.04, R * 0.95, 32, t * 0.95, true);
+          drawGear3D(-R * 0.34, -R * 0.24, R * 0.44, R * 0.38, 16, -t * 2.1, false);
+          drawGear3D(R * 0.36, R * 0.26, R * 0.38, R * 0.32, 14, t * 2.6, true);
+          drawGear3D(0, 0, R * 0.64, R * 0.56, 20, -t * 1.65, false);
+
+          // 12 precision luminous hour batons
+          for (let h = 0; h < 12; h++) {
+            const a = (h / 12) * Math.PI * 2 - Math.PI * 0.5;
+            const r0 = R * (h % 3 === 0 ? 0.92 : 0.98);
+            const r1 = R * 1.10;
+            ctx.strokeStyle = h === 0 ? '#FFFFFF' : 'rgba(255,255,255,0.78)';
+            ctx.lineWidth = h % 3 === 0 ? 3.2 : 1.6;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+            ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+            ctx.stroke();
+          }
+
+          // Tapered metallic sword hands locking sharply on 12:00!
+          const drawHand = (ang, len, width) => {
+            ctx.save();
+            ctx.rotate(ang);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.shadowColor = '#FFFFFF';
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.moveTo(-12, 0);
+            ctx.lineTo(len * 0.22, -width);
+            ctx.lineTo(len, 0);
+            ctx.lineTo(len * 0.22, width);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          };
+          drawHand(-Math.PI * 0.5 - (1 - pLock) * Math.PI * 2.4, R * 0.94, 4.5);
+          drawHand(-Math.PI * 0.5 + (1 - pLock) * Math.PI * 1.35, R * 0.64, 5.8);
+          ctx.restore();
+        }
+
+        drawKuroCrest3D(cx, cy, 42 * (1 + pBurst * 0.7), dialVis, t * 1.2);
+        drawAnamorphicFlare(cx, cy, pFlash, Math.PI * 0.5);
+        drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, R * 0.72);
+
+        const wordA = easeOutCubic(seg(t, 0.24, 0.56)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + R + 60, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 15: PHOENIX (КРЫЛЬЯ ФЕНИКСА) — Full-Wingspan Sculpted Plumes
+       * ===================================================================== */
+      const PHOENIX_EMBERS = Array.from({ length: 140 }, () => ({
+        x: (rand() - 0.5) * 900,
+        y: (rand() - 0.5) * 280,
+        vy: 140 + rand() * 340,
+        vx: (rand() - 0.5) * 140,
+        r: 1.1 + rand() * 2.8,
+        a: 0.45 + rand() * 0.55
+      }));
+
+      function renderPhoenix(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pSpread = easeOutQuint(seg(t, 0.0, 0.84));
+        const pBeat = Math.sin(seg(t, 0.35, 1.05) * Math.PI);
+        const pFlash = Math.sin(seg(t, 0.90, 1.30) * Math.PI);
+        const pBurst = easeInOutCubic(seg(t, 0.94, 1.62));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.12) triggerReveal();
+
+        drawObsidianAura(cx, cy, 320 + pBurst * maxDiag * 0.95, (1 - pFade) * (0.50 * pSpread + 0.36 * Math.sin(pBurst * Math.PI)));
+
+        const alpha = (1 - pFade) * easeOutCubic(seg(t, 0.0, 0.24));
+        const wingSpan = Math.min(W * 0.44, 520);
+
+        if (alpha > 0.01) {
+          for (const side of [-1, 1]) {
+            ctx.save();
+            ctx.translate(cx, cy - pBurst * 85 + pBeat * 14);
+            ctx.scale(side, 1);
+            ctx.globalAlpha = alpha;
+
+            const feathers = 18;
+            for (let f = 0; f < feathers; f++) {
+              const frac = f / (feathers - 1);
+              const fProg = clamp01(pSpread * 1.28 - frac * 0.24);
+              const ang = (-0.78 + frac * 1.48) * fProg - pBurst * 0.45 - pBeat * 0.14;
+              const len = wingSpan * (1.04 - frac * 0.48) * fProg * (1 + pBurst * 0.35);
+              if (len < 12) continue;
+
+              ctx.save();
+              ctx.rotate(ang);
+              // Dark obsidian feather spine backing for razor contrast on bright wallpapers
+              ctx.beginPath();
+              ctx.moveTo(22, 0);
+              ctx.quadraticCurveTo(len * 0.52, -24 * (1 - frac * 0.35), len, -4);
+              ctx.quadraticCurveTo(len * 0.55, 16 * (1 - frac * 0.35), 22, 0);
+              ctx.fillStyle = 'rgba(6, 6, 11, 0.86)';
+              ctx.fill();
+
+              // Luminous metallic-white sculpted plume blade
+              const g = ctx.createLinearGradient(18, 0, len, 0);
+              g.addColorStop(0, '#FFFFFF');
+              g.addColorStop(0.5, '#DCE0EE');
+              g.addColorStop(0.85, 'rgba(205, 210, 228, 0.55)');
+              g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+              ctx.fillStyle = g;
+              ctx.shadowColor = 'rgba(255, 255, 255, 0.78)';
+              ctx.shadowBlur = 18;
+              ctx.beginPath();
+              ctx.moveTo(24, 0);
+              ctx.quadraticCurveTo(len * 0.52, -16 * (1 - frac * 0.35), len, 0);
+              ctx.quadraticCurveTo(len * 0.55, 8 * (1 - frac * 0.35), 24, 0);
+              ctx.fill();
+              ctx.restore();
+            }
+            ctx.restore();
+          }
+
+          // 140 rising luminous phoenix ash trails
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (const e of PHOENIX_EMBERS) {
+            const ex = cx + e.x * (0.45 + 0.55 * pSpread) + e.vx * t * 0.35;
+            const ey = cy + e.y - e.vy * t * (0.55 + pBurst * 0.7);
+            ctx.globalAlpha = e.a * alpha;
+            ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+            ctx.lineWidth = e.r * 0.75;
+            ctx.beginPath();
+            ctx.moveTo(ex, ey + 14 + pBurst * 22);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath(); ctx.arc(ex, ey, e.r * 0.7, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        const crestA = easeOutBack(seg(t, 0.22, 0.56)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy - pBurst * 35, 62 * Math.max(0.2, crestA) * (1 + pBurst * 0.9), clamp01(crestA), t * 1.1);
+        drawAnamorphicFlare(cx, cy, pFlash, 0);
+        drawScreenEatingWave(cx, cy, maxDiag, pBurst, pFade, 62);
+
+        const wordA = easeOutCubic(seg(t, 0.28, 0.58)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + 168, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 16: VORTEX (ГАЛАКТИКА / ВАРП) — 3D Spiral Galaxy & Hyperspace Jump
+       * ===================================================================== */
+      const VORTEX_STARS = Array.from({ length: 185 }, (_, i) => ({
+        arm: i % 3,
+        rNorm: 0.07 + rand() * 0.93,
+        jitter: (rand() - 0.5) * 0.52,
+        size: 1.0 + rand() * 2.8,
+        bright: 0.38 + rand() * 0.62,
+        warpSpd: 0.8 + rand() * 1.15
+      }));
+
+      function renderVortex(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const maxR = Math.min(W, H) * 0.38;
+        const pSpin = easeOutQuint(seg(t, 0.0, 0.88));
+        const pFlash = Math.sin(seg(t, 0.90, 1.30) * Math.PI);
+        const pWarp = easeInOutCubic(seg(t, 0.88, 1.62));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.12) triggerReveal();
+
+        drawObsidianAura(cx, cy, 310 + pWarp * maxDiag * 0.95, (1 - pFade) * (0.55 * pSpin + 0.36 * Math.sin(pWarp * Math.PI)));
+
+        const alpha = (1 - pFade) * easeOutCubic(seg(t, 0.0, 0.24));
+        if (alpha > 0.01) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.lineCap = 'round';
+          const tilt = -0.22;
+          const squash = 0.62 + 0.38 * pWarp;
+
+          // Spiral nebula glow arms
+          for (let arm = 0; arm < 3; arm++) {
+            ctx.save();
+            ctx.rotate(tilt);
+            ctx.scale(1, squash);
+            ctx.beginPath();
+            for (let s = 0; s <= 40; s++) {
+              const u = s / 40;
+              const r = (24 + u * maxR * pSpin) * (1 + pWarp * 1.8);
+              const th = (arm * Math.PI * 2) / 3 + u * 3.6 + t * 2.1;
+              const px = Math.cos(th) * r, py = Math.sin(th) * r;
+              if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.strokeStyle = `rgba(220, 226, 248, ${(alpha * 0.26 * (1 - pWarp * 0.5)).toFixed(3)})`;
+            ctx.lineWidth = 18 * (1 - pWarp * 0.4);
+            ctx.shadowColor = 'rgba(255,255,255,0.5)';
+            ctx.shadowBlur = 24;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 185 stars accelerating into blinding hyperspace warp streaks
+          for (const st of VORTEX_STARS) {
+            const baseR = st.rNorm * maxR * (0.35 + 0.65 * pSpin);
+            const theta = (st.arm * Math.PI * 2) / 3 + st.rNorm * 3.8 + st.jitter + t * (2.0 + (1 - st.rNorm) * 2.8);
+            const r0 = baseR + pWarp * maxDiag * 1.15 * st.rNorm * st.warpSpd;
+            const streak = 10 + pWarp * 190 * st.rNorm;
+            const lx0 = Math.cos(theta) * r0, ly0 = Math.sin(theta) * r0 * squash;
+            const lx1 = Math.cos(theta) * Math.max(4, r0 - streak), ly1 = Math.sin(theta) * Math.max(4, r0 - streak) * squash;
+            const ct = Math.cos(tilt), snt = Math.sin(tilt);
+            const x0 = lx0 * ct - ly0 * snt, y0 = lx0 * snt + ly0 * ct;
+            const x1 = lx1 * ct - ly1 * snt, y1 = lx1 * snt + ly1 * ct;
+
+            ctx.globalAlpha = st.bright * alpha;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = st.size * (0.7 + pWarp * 0.55);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x0, y0); ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath(); ctx.arc(x0, y0, st.size * 0.68, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        const crestA = easeOutCubic(seg(t, 0.18, 0.54)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy, 58 * (1 + pWarp * 1.1), crestA, t * 1.9);
+        drawAnamorphicFlare(cx, cy, pFlash, -0.22);
+        drawScreenEatingWave(cx, cy, maxDiag, pWarp, pFade, 54);
+
+        const wordA = easeOutCubic(seg(t, 0.24, 0.56)) * (1 - easeOutCubic(seg(t, 0.92, 1.14)));
+        drawWordmark(cx, cy + 166, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
+      /* =====================================================================
+       * STYLE 17: INK DROP (ТУШЬ СУМИ-Э) — 3D Mercury-Ink Plunge & Sumi-e Flood
+       * ===================================================================== */
+      const INK_DROPS = Array.from({ length: 92 }, () => ({
+        ang: rand() * Math.PI * 2,
+        spd: 180 + rand() * 780,
+        r: 2.2 + rand() * 7.5,
+        lag: rand() * 0.14,
+        isLight: rand() > 0.52
+      }));
+
+      function renderInkDrop(t) {
+        const cx = W * 0.5, cy = H * 0.5;
+        const maxDiag = Math.hypot(W, H) * 0.70;
+        const pDrop = easeInOutCubic(seg(t, 0.0, 0.34));
+        const pImpact = easeOutQuint(seg(t, 0.32, 0.94));
+        const pFlash = Math.sin(seg(t, 0.88, 1.28) * Math.PI);
+        const pFlood = easeInOutCubic(seg(t, 0.90, 1.60));
+        const pFade = easeOutCubic(seg(t, 1.26, 1.78));
+
+        if (t >= 1.12) triggerReveal();
+
+        drawObsidianAura(cx, cy, 240 + pFlood * maxDiag * 0.95, (1 - pFade) * (0.48 * pImpact + 0.38 * Math.sin(pFlood * Math.PI)));
+
+        // Glossy 3D mercury-obsidian droplet plunging from top of monitor
+        if (t < 0.37) {
+          const dy = cy - Math.min(H * 0.42, 340) * (1 - pDrop);
+          ctx.save();
+          ctx.globalAlpha = easeOutCubic(seg(t, 0.0, 0.12));
+          // Vertical liquid tail streak
+          const tg = ctx.createLinearGradient(cx, dy - 110, cx, dy);
+          tg.addColorStop(0, 'rgba(255,255,255,0)');
+          tg.addColorStop(1, 'rgba(255,255,255,0.75)');
+          ctx.strokeStyle = tg;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath(); ctx.moveTo(cx, dy - 110); ctx.lineTo(cx, dy - 18); ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(cx, dy - 34);
+          ctx.bezierCurveTo(cx + 22, dy - 6, cx + 20, dy + 22, cx, dy + 22);
+          ctx.bezierCurveTo(cx - 20, dy + 22, cx - 22, dy - 6, cx, dy - 34);
+          const dg = ctx.createRadialGradient(cx - 6, dy + 2, 2, cx, dy + 4, 24);
+          dg.addColorStop(0, '#363646');
+          dg.addColorStop(0.55, '#07070C');
+          dg.addColorStop(1, '#020204');
+          ctx.fillStyle = dg;
+          ctx.shadowColor = 'rgba(255,255,255,0.85)';
+          ctx.shadowBlur = 22;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Organic Sumi-e brush ink expansion + 92 splashing calligraphy droplets
+        const alpha = 1 - pFade;
+        if (pImpact > 0.01 && alpha > 0.01) {
+          const baseR = 26 + pImpact * 145 + pFlood * maxDiag * 1.15;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.globalAlpha = alpha;
+
+          const drawSumiBlob = (rad, phaseOff) => {
+            ctx.beginPath();
+            const pts = 72;
+            for (let i = 0; i <= pts; i++) {
+              const a = (i / pts) * Math.PI * 2;
+              const wob = 1 + 0.085 * Math.sin(a * 5 + phaseOff) + 0.045 * Math.cos(a * 9 - t * 2.4);
+              const px = Math.cos(a) * rad * wob, py = Math.sin(a) * rad * wob;
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+          };
+
+          // Thick obsidian ink body (fades cleanly as browser opens inside)
+          if (pFlood < 0.65) {
+            drawSumiBlob(baseR, 0.5);
+            ctx.fillStyle = `rgba(4, 4, 8, ${(0.94 * (1 - pFlood / 0.65)).toFixed(3)})`;
+            ctx.shadowColor = 'rgba(0,0,0,0.95)';
+            ctx.shadowBlur = 36;
+            ctx.fill();
+          }
+
+          // Outer dark brush wake + razor-bright pearl Sumi-e rim
+          drawSumiBlob(baseR, 0.5);
+          ctx.strokeStyle = `rgba(5, 5, 10, ${(alpha * 0.92).toFixed(3)})`;
+          ctx.lineWidth = Math.max(4, 46 + 74 * Math.sin(pFlood * Math.PI));
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = Math.max(2, 5.8 * (1 - pFade * 0.5));
+          ctx.shadowColor = '#FFFFFF';
+          ctx.shadowBlur = 32;
+          ctx.stroke();
+
+          drawSumiBlob(baseR * 0.78, 1.9);
+          ctx.strokeStyle = `rgba(236, 240, 250, ${(alpha * 0.45).toFixed(3)})`;
+          ctx.lineWidth = 2.0;
+          ctx.shadowBlur = 12;
+          ctx.stroke();
+          ctx.restore();
+
+          // 92 splashing ink & pearl droplets radially flying outward
+          ctx.save();
+          for (const d of INK_DROPS) {
+            const pD = clamp01((pImpact * 0.4 + pFlood * 0.85) - d.lag);
+            if (pD <= 0.01) continue;
+            const dist = 42 + pD * d.spd;
+            const px = cx + Math.cos(d.ang) * dist;
+            const py = cy + Math.sin(d.ang) * dist;
+            ctx.globalAlpha = alpha * (1 - pD * 0.35);
+            ctx.beginPath();
+            ctx.arc(px, py, d.r * (1 - pD * 0.3), 0, Math.PI * 2);
+            if (d.isLight) {
+              ctx.fillStyle = '#FFFFFF';
+              ctx.shadowColor = 'rgba(255,255,255,0.75)';
+              ctx.shadowBlur = 10;
+              ctx.fill();
+            } else {
+              ctx.fillStyle = '#06060B';
+              ctx.shadowBlur = 0;
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+
+        const crestA = easeOutBack(seg(t, 0.34, 0.68)) * (1 - easeOutCubic(seg(t, 1.0, 1.26)));
+        drawKuroCrest3D(cx, cy, 62 * Math.max(0.2, crestA) * (1 + pFlood * 0.9), clamp01(crestA), -t * 1.1);
+        drawAnamorphicFlare(cx, cy, pFlash, 0);
+        drawScreenEatingWave(cx, cy, maxDiag, pFlood, pFade, 56);
+
+        const wordA = easeOutCubic(seg(t, 0.38, 0.68)) * (1 - easeOutCubic(seg(t, 0.94, 1.16)));
+        drawWordmark(cx, cy + 168, wordA, 0.96 + 0.04 * wordA, 16);
+        return t >= 1.80;
+      }
+
       const RENDERERS = {
         yinyang: renderYinYang,
         eclipse: renderEclipse,
@@ -1409,7 +2696,17 @@
         iris: renderIris,
         wave: renderWave,
         slice: renderSlice,
-        singularity: renderSingularity
+        singularity: renderSingularity,
+        rift: renderRift,
+        cyberpulse: renderCyberPulse,
+        sakura: renderSakura,
+        shatter: renderShatter,
+        origami: renderOrigami,
+        aurora: renderAurora,
+        clockwork: renderClockwork,
+        phoenix: renderPhoenix,
+        vortex: renderVortex,
+        inkdrop: renderInkDrop
       };
 
       const renderFrame = RENDERERS[STYLE] || renderYinYang;
@@ -1422,7 +2719,14 @@
         const t = Math.max(0, (now - startTs) / 1000);
 
         ctx.clearRect(0, 0, W, H);
-        const done = renderFrame(t);
+        let done = false;
+        try {
+          done = renderFrame(t);
+        } catch (err) {
+          console.warn('intro render error:', err);
+          finishNow();
+          return;
+        }
 
         if (!readySent) {
           readySent = true;

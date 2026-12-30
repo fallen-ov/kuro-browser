@@ -30,25 +30,36 @@ Start-Sleep -Milliseconds 400
 
 $latestExe = Join-Path $distDir "Kuro-$Version-x64.exe"
 $latestMsi = Join-Path $distDir "Kuro-$Version-Setup.msi"
+$latestSetupExe = Join-Path $distDir "Kuro-$Version-Setup.exe"
 $stableExe = Join-Path $distDir 'Kuro.exe'
 
 if (-not (Test-Path $latestExe)) { throw "Missing $latestExe" }
 Copy-Item -Force $latestExe $stableExe
 
-# 2. Delete all older Kuro-*.exe and Kuro-*.msi from dist/ (keep only Kuro.exe + current version)
+# 2. Delete all older Kuro-*.exe and Kuro-*.msi from dist/
+#    (keep only Kuro.exe + current version x64.exe / Setup.exe / Setup.msi)
 Get-ChildItem $distDir -File | Where-Object {
-  ($_.Name -like 'Kuro-*.exe' -and $_.Name -ne "Kuro-$Version-x64.exe") -or
+  ($_.Name -like 'Kuro-*.exe' -and $_.Name -ne "Kuro-$Version-x64.exe" -and $_.Name -ne "Kuro-$Version-Setup.exe") -or
   ($_.Name -like 'Kuro-*.msi' -and $_.Name -ne "Kuro-$Version-Setup.msi") -or
   ($_.Name -eq 'kuro-update.json')
 } | Remove-Item -Force
 
-# 3. Delete all older Kuro-*-Setup.msi / Kuro-*.msi from Downloads/ (keep only current version)
-Get-ChildItem $dlDir -File -Filter 'Kuro-*.msi' -ErrorAction SilentlyContinue | Where-Object {
-  $_.Name -ne "Kuro-$Version-Setup.msi"
+# 3. Delete all older Kuro-*-Setup.exe / Kuro-*.msi from Downloads/ (keep only current version)
+Get-ChildItem $dlDir -File -ErrorAction SilentlyContinue | Where-Object {
+  ($_.Name -like 'Kuro-*-Setup.exe' -and $_.Name -ne "Kuro-$Version-Setup.exe") -or
+  ($_.Name -like 'Kuro-*.msi' -and $_.Name -ne "Kuro-$Version-Setup.msi")
 } | Remove-Item -Force
 
+if (Test-Path $latestSetupExe) {
+  $dlSetupExe = Join-Path $dlDir "Kuro-$Version-Setup.exe"
+  Copy-Item -Force $latestSetupExe $dlSetupExe
+  Write-Output "SYNCED_SETUP_EXE=$dlSetupExe"
+}
+
 if (Test-Path $latestMsi) {
-  Copy-Item -Force $latestMsi (Join-Path $dlDir "Kuro-$Version-Setup.msi")
+  $dlMsi = Join-Path $dlDir "Kuro-$Version-Setup.msi"
+  Copy-Item -Force $latestMsi $dlMsi
+  Write-Output "SYNCED_SETUP_MSI=$dlMsi"
 }
 
 # 4. Re-pin Windows Taskbar Kuro.lnk to stable dist\Kuro.exe (always latest!)

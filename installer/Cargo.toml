@@ -1,0 +1,50 @@
+[package]
+name = "kuro-setup"
+version = "1.4.0"
+description = "Kuro Browser Setup — standalone per-user installer"
+authors = ["Kuro Browser"]
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "kuro-setup"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+flate2 = "1"
+sha2 = "0.11"
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Keep `cargo test` fast when it inflates + hashes the real ~23 MB embedded payload.
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true

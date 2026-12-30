@@ -3353,6 +3353,111 @@
       border: 1px solid rgba(255, 255, 255, 0.08);
       font-size: 12px;
     }
+
+    /* ---------- v1.4.0: Free-2D Spring Tab Drag, 144Hz Floating Pill & Insertion Caret ---------- */
+
+    .tabs-strip.free-drag-overflow {
+      overflow: visible !important;
+    }
+    .tab-pill.tab-dragging-inline {
+      position: relative;
+      z-index: 45;
+      opacity: 1 !important;
+      background: rgba(255, 255, 255, 0.175) !important;
+      border-color: rgba(255, 255, 255, 0.38) !important;
+      color: #FFFFFF !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 22px rgba(0, 0, 0, 0.45) !important;
+      cursor: grabbing !important;
+      transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease !important;
+      will-change: transform;
+    }
+    .tab-pill.tab-dragging {
+      opacity: 0.24 !important;
+      border-style: dashed !important;
+      transform: scale(0.94) !important;
+      transition: opacity 0.18s ease, transform 0.18s ease !important;
+    }
+    .tab-pill.tab-settling {
+      position: relative;
+      z-index: 42;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, background 0.22s ease !important;
+    }
+    .tab-pill.tab-flip-shift {
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
+      will-change: transform;
+    }
+    .tabs-strip.dock-drop-active {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36), 0 0 18px rgba(255, 255, 255, 0.12) !important;
+      background: rgba(255, 255, 255, 0.06) !important;
+      transition: box-shadow 0.15s ease, background 0.15s ease !important;
+    }
+    .tab-dock-caret {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      width: 3px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(212, 212, 224, 0.85));
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.85), 0 0 4px rgba(255, 255, 255, 0.95);
+      pointer-events: none;
+      z-index: 60;
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scaleY(0.6);
+      transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.2, 0.9, 0.2, 1);
+    }
+    .tab-dock-caret.visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scaleY(1);
+    }
+    .tab-drag-ghost {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 9500;
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      max-width: 280px;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: rgba(18, 18, 24, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+      color: #F5F5F7;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      will-change: transform;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    .tab-drag-ghost.visible { display: inline-flex; }
+    .tab-drag-ghost.detach-mode {
+      border-color: rgba(255, 255, 255, 0.65);
+      background: rgba(10, 10, 16, 0.98);
+      box-shadow: 0 14px 38px rgba(0, 0, 0, 0.85), 0 0 18px rgba(255, 255, 255, 0.16);
+      padding: 6px 13px;
+      gap: 8px;
+    }
+    .tab-drag-ghost.dock-mode {
+      border-color: #FFFFFF;
+      background: rgba(26, 28, 38, 0.98);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.88), 0 0 24px rgba(255, 255, 255, 0.32);
+      padding: 6px 14px;
+      gap: 8px;
+    }
+    .tab-drag-ghost-title {
+      max-width: 125px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tab-drag-ghost-hint {
+      font-size: 11px;
+      color: #FFFFFF;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
   </style>
 </head>
 <body>
@@ -3372,10 +3477,10 @@
         </button>
 
         <div class="glass-pill nav-pill">
-          <button class="icon-btn" id="btnBack" title="Назад (Alt+←)">
+          <button class="icon-btn" id="btnBack" title="Назад (Alt+← · Mouse4)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
-          <button class="icon-btn" id="btnForward" title="Вперёд (Alt+→)">
+          <button class="icon-btn" id="btnForward" title="Вперёд (Alt+→ · Mouse5)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
           </button>
           <button class="icon-btn" id="btnReload" title="Обновить (Ctrl+R / F5)">
@@ -3411,6 +3516,9 @@
           </button>
           <button class="icon-btn" id="btnReaderMode" title="Режим чтения (монохромная статья)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          </button>
+          <button class="icon-btn" id="btnPip" title="Картинка в картинке (PiP поверх всех окон)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>
           </button>
           <button class="icon-btn" id="btnScreenshot" title="Скриншот страницы (Ctrl+Shift+S)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
@@ -3469,6 +3577,7 @@
     </div>
 
     <main class="viewport" id="viewport"></main>
+    <div class="tab-drag-ghost" id="tabDragGhost"></div>
     <div class="bottom-ram-pill" id="ramStatusPill" title="Нажмите, чтобы освободить RAM (усыпить фоновые вкладки)" style="cursor:pointer"></div>
     <div class="bottom-quick-pills" id="bottomQuickPills">
       <button class="bottom-quick-btn" id="btnQuickGoogle" type="button" title="Настройки Google аккаунта (myaccount.google.com)">G Аккаунт</button>
@@ -3476,6 +3585,16 @@
     </div>
 
     <div class="popover" id="shieldPopover">
+      <div class="popover-row" style="margin-bottom:2px">
+        <div style="display:flex;align-items:center;gap:7px">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.85"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <div class="popover-title" style="letter-spacing:0.01em">Защита Kuro</div>
+        </div>
+        <button class="icon-btn" id="btnCloseShieldPopover" type="button" title="Закрыть (Esc)" style="width:24px;height:24px">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="popover-divider"></div>
       <div class="popover-row">
         <div>
           <div class="popover-title">Kuro Shield</div>
@@ -3581,7 +3700,7 @@
         if (!kuroHasTauri) return Promise.resolve(null);
         return window.__TAURI__.core.invoke(cmd, args).catch((e) => {
           console.warn('invoke error:', cmd, e);
-          if (cmd !== 'set_overlay_state' && cmd !== 'focus_chrome' && cmd !== 'get_live_memory_stats') {
+          if (cmd !== 'set_overlay_state' && cmd !== 'focus_chrome' && cmd !== 'get_live_memory_stats' && cmd !== 'probe_tab_drop_target' && cmd !== 'clear_tab_dock_previews') {
             showToast(`Ошибка (${cmd}): ${e}`, 3400);
           }
           return null;
@@ -3693,6 +3812,16 @@
         { id: 'wave', label: 'Волна' },
         { id: 'slice', label: 'Катана' },
         { id: 'singularity', label: 'Чёрная дыра' },
+        { id: 'rift', label: 'Разлом (Молния)' },
+        { id: 'cyberpulse', label: 'Кибер-пульс' },
+        { id: 'sakura', label: 'Пепел Сакуры' },
+        { id: 'shatter', label: 'Осколки стекла' },
+        { id: 'origami', label: 'Оригами' },
+        { id: 'aurora', label: 'Сияние' },
+        { id: 'clockwork', label: 'Хронометр' },
+        { id: 'phoenix', label: 'Крылья Феникса' },
+        { id: 'vortex', label: 'Галактика' },
+        { id: 'inkdrop', label: 'Тушь Суми-э' },
         { id: 'off', label: 'Выкл' }
       ];
 
@@ -3729,6 +3858,7 @@
       const AUTO_SLEEP_OPTIONS = [
         { mins: 0, label: 'Выкл' },
         { mins: 1, label: '1м' },
+        { mins: 2, label: '2м' },
         { mins: 3, label: '3м' },
         { mins: 5, label: '5м' },
         { mins: 15, label: '15м' }
@@ -3792,7 +3922,7 @@
         adblockOn: true,
         adblockBlocked: 0,
         adblockWhitelist: [],
-        autoSleepMinutes: 3,
+        autoSleepMinutes: 2,
         shieldPopoverOpen: false,
         contextMenuTabId: null,
         tabGroupPopoverTabId: null,
@@ -3847,7 +3977,7 @@
         addingUrlWallpaper: false,
         appearance: defaultAppearance(),
         enteringTabId: null,
-        appVersion: '1.2.0',
+        appVersion: '1.4.0',
         updateSource: DEFAULT_GITHUB_UPDATE_REPO,
         updateInfo: null,
         updateOpen: false,
@@ -3975,7 +4105,10 @@
       }
 
       function extractHost(url) {
-        try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+        try {
+          const u = new URL(url);
+          return u.hostname.replace(/^www\./, '') || url;
+        } catch { return url; }
       }
 
       function defaultFaviconForUrl(url) {
@@ -4058,18 +4191,27 @@
           || state.tabGroupEditId !== null;
       }
 
+      function isBlockingPopoverOpen() {
+        return state.contextMenuTabId !== null
+          || state.pinnedPopoverOpen
+          || state.tabGroupPopoverTabId !== null
+          || state.tabGroupEditId !== null;
+      }
+
       function syncOverlayState() {
-        const popoverOpen = isAnyPopoverOpen();
+        const blockingPopoverOpen = isBlockingPopoverOpen();
         const modalOpen = state.onboardingOpen || state.adminOpen || state.defaultPromptOpen || state.updateOpen || state.commandPaletteOpen;
-        const blockWebview = popoverOpen || modalOpen;
+        const blockWebview = blockingPopoverOpen || modalOpen;
+        const rightPanelOpen = state.drawerOpen || state.shieldPopoverOpen;
         const activeTab = getActiveTab();
-        const showBackdrop = popoverOpen && !modalOpen && activeTab && activeTab.url !== 'kuro://newtab';
+        const showBackdrop = blockingPopoverOpen && !modalOpen && activeTab && activeTab.url !== 'kuro://newtab';
         document.getElementById('popoverBackdrop').classList.toggle('show', Boolean(showBackdrop));
         document.getElementById('findBar').classList.toggle('open', state.findOpen && !modalOpen);
-        document.getElementById('findBar').classList.toggle('drawer-open', state.drawerOpen);
+        document.getElementById('findBar').classList.toggle('drawer-open', rightPanelOpen);
+        document.getElementById('btnShield')?.classList.toggle('active', state.shieldPopoverOpen);
 
         tauriInvoke('set_overlay_state', {
-          drawerOpen: state.drawerOpen,
+          drawerOpen: rightPanelOpen,
           popoverOpen: blockWebview,
           findOpen: state.findOpen && !modalOpen
         });
@@ -4108,7 +4250,7 @@
             ? `drop-shadow(0 0 18px ${accent}66) drop-shadow(0 12px 32px rgba(0, 0, 0, 0.72))`
             : 'drop-shadow(0 14px 38px rgba(0, 0, 0, 0.72))'
         );
-        root.style.setProperty('--bg-dim-opacity', ((Number(ap.dimming) ?? 20) / 100).toFixed(2));
+        root.style.setProperty('--bg-dim-opacity', (Number(ap.dimming ?? 20) / 100).toFixed(2));
         root.style.setProperty('--bg-filter', `blur(${Number(ap.bgBlur) || 0}px) brightness(${br}%) contrast(${ct}%) saturate(${sat}%)`);
         root.style.setProperty('--glass-blur', `${gBlur}px`);
         root.style.setProperty('--glass-pill-bg', `rgba(18, 18, 24, ${alpha.toFixed(2)})`);
@@ -4659,7 +4801,7 @@
         } else {
           tauriInvoke('close_tab', { tabId: id });
           if (state.activeTabId === id) {
-            const next = state.tabs[Math.max(0, idx - 1)];
+            const next = state.tabs[idx > 0 ? idx - 1 : idx + 1];
             if (next) tauriInvoke('switch_tab', { tabId: next.id });
           }
           finalizeClose();
@@ -5267,6 +5409,11 @@
         const items = [];
         if (tab.url !== 'kuro://newtab') {
           items.push({
+            label: 'Картинка в картинке (PiP)',
+            hint: 'PiP',
+            fn: () => togglePictureInPicture(tab.id)
+          });
+          items.push({
             label: 'Обновить вкладку',
             hint: tab.id === state.activeTabId ? 'Ctrl+R' : '',
             fn: () => tauriInvoke('reload_tab', { tabId: tab.id })
@@ -5280,7 +5427,8 @@
 
         items.push(
           { label: tab.pinned ? 'Открепить вкладку' : 'Закрепить вкладку', hint: '', fn: () => togglePinTab(tab.id) },
-          { label: 'Дублировать', hint: '', fn: () => addNewTab(tab.url, tab.groupId || '') }
+          { label: 'Дублировать', hint: '', fn: () => addNewTab(tab.url, tab.groupId || '') },
+          { label: 'Вынести в новое окно', hint: '↗', fn: () => detachTabToNewWindow(tab.id) }
         );
 
         if (!tab.pinned) {
@@ -5434,7 +5582,7 @@
               if (!isNewTabActive() && !state.onboardingOpen) {
                 layer.style.backgroundImage = 'none';
               }
-            }, 450);
+            }, 200);
           }
         }
 
@@ -5451,7 +5599,7 @@
             }
             const allowSound = Boolean(ap.videoSound) && onNewTab && !document.hidden;
             vid.muted = !allowSound;
-            vid.volume = Math.max(0, Math.min(1, (Number(ap.videoVolume) || 35) / 100));
+            vid.volume = Math.max(0, Math.min(1, Number(ap.videoVolume ?? 35) / 100));
             vid.playbackRate = Math.max(0.25, Math.min(2.0, Number(ap.videoSpeed) || 1.0));
             vid.loop = true;
             vid.playsInline = true;
@@ -5464,17 +5612,19 @@
             vid.style.opacity = '0';
             vid.muted = true;
             if (!vid.paused) vid.pause();
-            // Release hardware H.264/HEVC video decoder GPU frames after 3s away from New Tab (saves 40-100 MB GPU RAM!)
+            // Quickly release hardware video decoder GPU frames (saves 40-100 MB GPU RAM!)
             if (vid.getAttribute('src') && !videoReleaseTimer) {
+              const releaseDelay = !showBg ? 500 : 1500;
               videoReleaseTimer = setTimeout(() => {
                 videoReleaseTimer = null;
-                if (!isNewTabActive() && !state.onboardingOpen) {
+                const stillWant = Boolean(resolveActiveWallpaper().video) && (isNewTabActive() || state.onboardingOpen) && !document.hidden;
+                if (!stillWant) {
                   vid.pause();
                   vid.removeAttribute('src');
                   vid.removeAttribute('data-kuro-src');
                   vid.load();
                 }
-              }, 3000);
+              }, releaseDelay);
             }
           }
         }
@@ -5487,12 +5637,14 @@
         snowConfigCache.active = allowParticles;
         const snowEl = document.getElementById('snowCanvas');
         if (allowParticles) {
-          if (snowEl.width !== window.innerWidth || snowEl.height !== window.innerHeight) resizeSnow();
+          const targetW = Math.max(1, Math.round(window.innerWidth * 0.75));
+          const targetH = Math.max(1, Math.round(window.innerHeight * 0.75));
+          if (snowEl.width !== targetW || snowEl.height !== targetH) resizeSnow();
           snowEl.style.opacity = '1';
         } else {
           snowEl.style.opacity = '0';
-          // Release full-screen GPU canvas surface (~16 MB) whenever browsing websites!
-          if (!showBg && snowEl.width > 1) {
+          // Release full-screen GPU canvas surface immediately whenever hidden or browsing websites!
+          if ((!showBg || document.hidden) && snowEl.width > 1) {
             snowEl.width = 1;
             snowEl.height = 1;
           }
@@ -5839,7 +5991,9 @@
               ev.stopPropagation();
               openTabContextMenu(tab.id, el);
             });
+            attachTabDragHandlers(el, tab);
             el.addEventListener('click', () => {
+              if (suppressNextTabClick) { suppressNextTabClick = false; return; }
               if (isActive) { state.editingAddress = true; renderTabs(); }
               else switchTab(tab.id);
             });
@@ -7840,10 +7994,10 @@
             styleCard.appendChild(compRow);
             body.appendChild(styleCard);
 
-            // 2b. Transparent Desktop Startup Intro Animation Selector (7 styles + Off + Live Desktop Preview)
+            // 2b. Transparent Desktop Startup Intro Animation Selector (17 styles + Off + Live Desktop Preview)
             const introCard = document.createElement('div');
             introCard.className = 'glass-card';
-            introCard.innerHTML = '<div class="popover-title">Анимация запуска на рабочем столе</div><div class="popover-sub">Прозрачный эффект прямо поверх рабочего стола перед появлением Kuro (7 стилей или Выкл)</div>';
+            introCard.innerHTML = '<div class="popover-title">Анимация запуска на рабочем столе</div><div class="popover-sub">Прозрачный эффект прямо поверх рабочего стола перед появлением Kuro (17 стилей или Выкл)</div>';
             const introChips = document.createElement('div');
             introChips.className = 'chip-group';
             INTRO_STYLES.forEach(st => {
@@ -8920,7 +9074,10 @@
         el.textContent = formatRamPillText();
         const mem = state.liveMemStats;
         if (mem && typeof mem.total_private_mb === 'number' && mem.total_private_mb > 0) {
-          el.title = `ОЗУ: ${Math.round(mem.total_private_mb)} МБ (Kuro: ${Math.round(mem.host_mb || 0)} МБ · WebView2: ${Math.round(mem.webview_mb || 0)} МБ · процессов: ${mem.process_count || 1})\nНажмите, чтобы освободить RAM`;
+          const commitPart = (typeof mem.commit_mb === 'number' && mem.commit_mb > 0)
+            ? ` · Commit: ${Math.round(mem.commit_mb)} МБ`
+            : '';
+          el.title = `ОЗУ (Диспетчер задач): ${Math.round(mem.total_private_mb)} МБ (Kuro: ${Math.round(mem.host_mb || 0)} МБ · WebView2: ${Math.round(mem.webview_mb || 0)} МБ${commitPart} · процессов: ${mem.process_count || 1})\nНажмите, чтобы освободить RAM`;
         } else {
           el.title = 'Нажмите, чтобы освободить RAM (усыпить фоновые вкладки)';
         }
@@ -8950,9 +9107,6 @@
         try {
           const before = (await refreshLiveMemoryStats()) || state.liveMemStats;
           const slept = await tauriInvoke('optimize_memory_now');
-          if (slept > 0) {
-            state.tabs.forEach(t => { if (t.id !== state.activeTabId && t.url !== 'kuro://newtab') t.sleeping = true; });
-          }
           await new Promise(r => setTimeout(r, 360));
           const after = await refreshLiveMemoryStats();
           renderTabs();
@@ -8988,6 +9142,10 @@
         if (readerBtn) {
           readerBtn.classList.toggle('site-muted', !isSite);
           readerBtn.classList.toggle('active', isSite && Boolean(activeTab && activeTab.readerMode));
+        }
+        const pipBtn = document.getElementById('btnPip');
+        if (pipBtn) {
+          pipBtn.classList.toggle('site-muted', !isSite);
         }
         const shotBtn = document.getElementById('btnScreenshot');
         if (shotBtn) {
@@ -9669,6 +9827,26 @@
             run: () => previewDesktopIntro((ap.introStyle && ap.introStyle !== 'off') ? ap.introStyle : 'singularity')
           },
           {
+            id: 'act-pip',
+            section: 'Быстрые действия',
+            title: 'Картинка в картинке (PiP)',
+            sub: 'Вынести видео с текущей страницы в плавающее окно поверх всех программ',
+            keywords: 'pip picture картинка видео youtube плеер поверх окон',
+            kbd: '',
+            icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>',
+            run: () => togglePictureInPicture(null)
+          },
+          {
+            id: 'act-detach-tab',
+            section: 'Быстрые действия',
+            title: 'Вынести вкладку в новое окно',
+            sub: 'Открепить текущую вкладку в отдельное окно Kuro',
+            keywords: 'detach tear окно вынести открепить вкладку',
+            kbd: '',
+            icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+            run: () => detachTabToNewWindow(state.activeTabId)
+          },
+          {
             id: 'act-incognito',
             section: 'Быстрые действия',
             title: 'Инкогнито',
@@ -9946,14 +10124,14 @@
         renderOnboarding();
       }
 
-      /* ---------- Snow & Particle Canvas (45fps delta-time + alpha-batched) ---------- */
+      /* ---------- Snow & Particle Canvas (0.75x GPU surface + 45fps delta-time + alpha-batched) ---------- */
       const canvas = document.getElementById('snowCanvas');
       const ctx = canvas.getContext('2d');
       let flakes = [];
       function resizeSnow() {
         if (!snowConfigCache.active) return;
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
+        canvas.width = Math.max(1, Math.round(window.innerWidth * 0.75));
+        canvas.height = Math.max(1, Math.round(window.innerHeight * 0.75));
         initSnowflakes();
       }
       function initSnowflakes() {
@@ -10076,8 +10254,14 @@
       }
 
       /* ---------- Unified Shortcut Dispatcher ---------- */
-      function runShortcutAction(action) {
+      let lastSideNavTs = 0;
+      function runShortcutAction(action, opts) {
         if (!action) return;
+        if ((action === 'back' || action === 'forward') && !(opts && opts.fromButton)) {
+          const now = Date.now();
+          if (now - lastSideNavTs < 180) return;
+          lastSideNavTs = now;
+        }
         if (action === 'new-tab') addNewTab('kuro://newtab');
         else if (action === 'close-tab') closeTab(state.activeTabId);
         else if (action === 'reopen-tab') {
@@ -10116,15 +10300,23 @@
         } else if (action === 'back') {
           const tab = getActiveTab();
           if (!tab || tab.url === 'kuro://newtab') return;
+          if (state.commandPaletteOpen) closeCommandPalette();
+          if (isAnyPopoverOpen()) closeAllPopovers();
           if (tab.canGoBack) {
             tauriInvoke('tab_eval', { action: 'back' });
           } else {
-            tab.forwardUrl = tab.url;
+            const prevUrl = tab.url;
+            tab.canGoBack = false;
+            tab.canGoForward = false;
             navigateActiveTab('kuro://newtab');
+            tab.forwardUrl = prevUrl;
+            renderStatus();
           }
         } else if (action === 'forward') {
           const tab = getActiveTab();
           if (!tab) return;
+          if (state.commandPaletteOpen) closeCommandPalette();
+          if (isAnyPopoverOpen()) closeAllPopovers();
           if (tab.url !== 'kuro://newtab' && tab.canGoForward) {
             tauriInvoke('tab_eval', { action: 'forward' });
           } else if (tab.url === 'kuro://newtab' && tab.forwardUrl) {
@@ -10172,8 +10364,8 @@
 
       /* ---------- UI Event Wiring ---------- */
 
-      document.getElementById('btnBack').addEventListener('click', () => runShortcutAction('back'));
-      document.getElementById('btnForward').addEventListener('click', () => runShortcutAction('forward'));
+      document.getElementById('btnBack').addEventListener('click', () => runShortcutAction('back', { fromButton: true }));
+      document.getElementById('btnForward').addEventListener('click', () => runShortcutAction('forward', { fromButton: true }));
       document.getElementById('btnReload').addEventListener('click', () => {
         runShortcutAction('reload');
         const tab = getActiveTab();
@@ -10188,11 +10380,537 @@
         tauriInvoke('win_control', { action: 'close' });
       });
 
+      /* ---------- v1.3.0: Picture-in-Picture (PiP) & Chrome Tab Drag / Tear-Off ---------- */
+      let suppressNextTabClick = false;
+      let activeTabDrag = null;
+
+      async function togglePictureInPicture(tabId = null) {
+        const targetId = tabId !== null ? tabId : state.activeTabId;
+        const tab = state.tabs.find(t => t.id === targetId);
+        if (!tab || tab.url === 'kuro://newtab') {
+          showToast('Откройте страницу с видео для режима «Картинка в картинке»');
+          return;
+        }
+        if (tab.sleeping) {
+          showToast('Сначала откройте вкладку, чтобы запустить видео в PiP');
+          return;
+        }
+        const res = await tauriInvoke('toggle_tab_pip', { tabId: targetId });
+        if (res === 'entered') {
+          showToast('📺 Видео вынесено в «Картинку в картинке» поверх всех окон');
+        } else if (res === 'exited') {
+          showToast('📺 Режим «Картинка в картинке» закрыт');
+        } else if (res === 'no-video') {
+          showToast('На этой странице не найдено активное видео');
+        } else if (res === 'unsupported') {
+          showToast('Этот плеер не поддерживает PiP');
+        } else {
+          showToast('Не удалось переключить PiP на этой странице');
+        }
+      }
+
+      function slideTabLiveFLIP(d, targetPill, placeAfter, strip) {
+        const targetId = Number(targetPill.getAttribute('data-tab-id'));
+        if (!targetId || targetId === d.tabId) return false;
+        const fromIdx = state.tabs.findIndex(t => t.id === d.tabId);
+        const toIdxOrig = state.tabs.findIndex(t => t.id === targetId);
+        if (fromIdx === -1 || toIdxOrig === -1) return false;
+        const dragged = state.tabs[fromIdx];
+        const target = state.tabs[toIdxOrig];
+        if (Boolean(dragged.pinned) !== Boolean(target.pinned)) return false;
+
+        // 1. Capture CURRENT VISUAL left of every sibling pill (even mid-animation!)
+        const siblings = Array.from(strip.querySelectorAll('.tab-pill')).filter(p => p !== d.el);
+        const visualBeforeMap = new Map();
+        siblings.forEach(p => visualBeforeMap.set(p, p.getBoundingClientRect().left));
+
+        // Capture dragged slot's resting layout position (transform-free!)
+        const beforeSlotLeft = d.el.offsetLeft;
+
+        // 2. Reorder both state.tabs AND live DOM node without breaking pointer capture
+        if (!dragged.pinned) {
+          const targetGrp = target.groupId ? getTabGroup(target.groupId) : null;
+          dragged.groupId = (targetGrp && !targetGrp.collapsed) ? target.groupId : '';
+          const appliedGrp = dragged.groupId ? getTabGroup(dragged.groupId) : null;
+          d.el.classList.toggle('in-group', Boolean(appliedGrp));
+          if (appliedGrp) {
+            d.el.dataset.groupId = appliedGrp.id;
+            d.el.style.setProperty('--grp-color', appliedGrp.color);
+          } else {
+            delete d.el.dataset.groupId;
+            d.el.style.removeProperty('--grp-color');
+          }
+        }
+        state.tabs.splice(fromIdx, 1);
+        let newIdx = state.tabs.findIndex(t => t.id === targetId);
+        if (newIdx === -1) return false;
+        if (placeAfter) newIdx += 1;
+        // Never splice inside a collapsed group's index span in state.tabs
+        if (newIdx > 0 && newIdx < state.tabs.length) {
+          const nextT = state.tabs[newIdx];
+          const nextGrp = nextT && nextT.groupId ? getTabGroup(nextT.groupId) : null;
+          if (nextGrp && nextGrp.collapsed && nextT.groupId !== dragged.groupId) {
+            const prevHasGroup = state.tabs.slice(0, newIdx).some(t => t.groupId === nextGrp.id);
+            if (prevHasGroup) {
+              while (newIdx < state.tabs.length && state.tabs[newIdx].groupId === nextGrp.id) {
+                newIdx += 1;
+              }
+            }
+          }
+        }
+        state.tabs.splice(newIdx, 0, dragged);
+
+        if (placeAfter) {
+          strip.insertBefore(d.el, targetPill.nextSibling);
+        } else {
+          strip.insertBefore(d.el, targetPill);
+        }
+
+        // 3. Compensate drag origin & spring position by exact layout slot displacement so grabbed tab stays glued smoothly
+        const afterSlotLeft = d.el.offsetLeft;
+        const slotDelta = afterSlotLeft - beforeSlotLeft;
+        d.startX += slotDelta;
+        d.smoothX -= slotDelta;
+        d.targetX = d.lastClientX - d.startX;
+
+        // 4. Smoothly glide every shifted sibling from its exact visual X -> new resting layout X (interruptible FLIP!)
+        const moved = [];
+        siblings.forEach(p => {
+          const oldVisualLeft = visualBeforeMap.get(p);
+          if (oldVisualLeft === undefined) return;
+          clearTimeout(p._flipTimer);
+          p.classList.remove('tab-flip-shift');
+          p.style.transform = '';
+          const newRestingLeft = p.getBoundingClientRect().left;
+          const deltaX = oldVisualLeft - newRestingLeft;
+          if (Math.abs(deltaX) > 0.5) {
+            p.style.transform = `translate3d(${deltaX}px, 0, 0)`;
+            moved.push(p);
+          }
+        });
+        if (moved.length > 0) {
+          void strip.offsetWidth;
+          moved.forEach(p => {
+            p.classList.add('tab-flip-shift');
+            p.style.transform = 'translate3d(0, 0, 0)';
+            p._flipTimer = setTimeout(() => {
+              p.classList.remove('tab-flip-shift');
+              p.style.transform = '';
+            }, 270);
+          });
+        }
+        d.reordered = true;
+        return true;
+      }
+
+      async function attachTabToOtherWindow(tabId, dockTarget) {
+        const tab = state.tabs.find(t => t.id === tabId);
+        if (!tab || !dockTarget || !dockTarget.window_label) return false;
+        const res = await tauriInvoke('attach_tab_to_window', {
+          targetWindow: dockTarget.window_label,
+          url: tab.url || 'kuro://newtab',
+          title: tab.title || 'Новая вкладка',
+          favicon: tab.favicon || '',
+          muted: Boolean(tab.muted),
+          pinned: Boolean(tab.pinned),
+          clientX: Number(dockTarget.client_x) || 260
+        });
+        if (res === null) return false;
+
+        // If this was the ONLY tab in this window, close the empty source window cleanly (just like Chrome!)
+        if (state.tabs.length <= 1) {
+          await saveSessionNow();
+          tauriInvoke('win_control', { action: 'close' });
+          return true;
+        }
+        const curIdx = state.tabs.findIndex(t => t.id === tabId);
+        if (curIdx !== -1) {
+          tauriInvoke('close_tab', { tabId });
+          state.tabs.splice(curIdx, 1);
+          pruneEmptyTabGroups();
+          if (state.activeTabId === tabId) {
+            const next = state.tabs[Math.max(0, curIdx - 1)];
+            if (next) {
+              if (next.groupId && !next.pinned) {
+                const grp = getTabGroup(next.groupId);
+                if (grp && grp.collapsed) {
+                  grp.collapsed = false;
+                  state.expandingGroupId = grp.id;
+                  persistTabGroups();
+                }
+              }
+              state.activeTabId = next.id;
+              if (next.sleeping && next.url !== 'kuro://newtab') next.loading = true;
+              next.sleeping = false;
+              tauriInvoke('switch_tab', { tabId: next.id });
+            }
+          }
+          state.editingAddress = false;
+          renderAll();
+          syncOverlayState();
+          scheduleSaveSession();
+        }
+        return true;
+      }
+
+      async function detachTabToNewWindow(tabId, dragFollow = true, tabOffsetX = 210) {
+        const tab = state.tabs.find(t => t.id === tabId);
+        if (!tab) return;
+        if (state.tabs.length <= 1) return;
+        const ok = await tauriInvoke('detach_tab_to_new_window', {
+          url: tab.url || 'kuro://newtab',
+          title: tab.title || 'Новая вкладка',
+          favicon: tab.favicon || '',
+          muted: Boolean(tab.muted),
+          pinned: Boolean(tab.pinned),
+          dragFollow: Boolean(dragFollow),
+          tabOffsetX: Number(tabOffsetX) || 210
+        });
+        if (!ok) {
+          showToast('Не удалось вынести вкладку в новое окно');
+          return;
+        }
+        const curIdx = state.tabs.findIndex(t => t.id === tabId);
+        if (curIdx !== -1) {
+          tauriInvoke('close_tab', { tabId });
+          state.tabs.splice(curIdx, 1);
+          pruneEmptyTabGroups();
+          if (state.activeTabId === tabId) {
+            const next = state.tabs[Math.max(0, curIdx - 1)];
+            if (next) {
+              if (next.groupId && !next.pinned) {
+                const grp = getTabGroup(next.groupId);
+                if (grp && grp.collapsed) {
+                  grp.collapsed = false;
+                  state.expandingGroupId = grp.id;
+                  persistTabGroups();
+                }
+              }
+              state.activeTabId = next.id;
+              if (next.sleeping && next.url !== 'kuro://newtab') next.loading = true;
+              next.sleeping = false;
+              tauriInvoke('switch_tab', { tabId: next.id });
+            }
+          }
+          state.editingAddress = false;
+          renderAll();
+          syncOverlayState();
+          scheduleSaveSession();
+        }
+      }
+
+      function clearTabDragVisuals() {
+        document.getElementById('tabsStrip')?.classList.remove('free-drag-overflow');
+        document.querySelectorAll('#tabsStrip .tab-pill.tab-dragging, #tabsStrip .tab-pill.tab-dragging-inline, #tabsStrip .tab-pill.tab-settling')
+          .forEach(n => {
+            n.classList.remove('tab-dragging', 'tab-dragging-inline', 'tab-settling');
+            n.style.transform = '';
+          });
+        const ghost = document.getElementById('tabDragGhost');
+        if (ghost) {
+          ghost.classList.remove('visible', 'detach-mode', 'dock-mode');
+          ghost.removeAttribute('data-mode');
+          ghost.innerHTML = '';
+        }
+      }
+
+      function attachTabDragHandlers(el, tab) {
+        el.addEventListener('pointerdown', (ev) => {
+          if (ev.button !== 0) return;
+          if (ev.target && ev.target.closest('button, input')) return;
+          activeTabDrag = {
+            tabId: tab.id,
+            pinned: Boolean(tab.pinned),
+            title: tab.url === 'kuro://newtab' ? 'Новая вкладка' : (tab.title || extractHost(tab.url)),
+            el,
+            pointerId: ev.pointerId,
+            captured: false,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            lastClientX: ev.clientX,
+            lastClientY: ev.clientY,
+            targetX: 0,
+            targetY: 0,
+            smoothX: 0,
+            smoothY: 0,
+            rafId: 0,
+            dragging: false,
+            outsideStrip: false,
+            detachMode: false,
+            dockTarget: null,
+            lastProbeTs: 0,
+            probeInFlight: false,
+            pillShown: false,
+            reordered: false
+          };
+        });
+      }
+
+      function stopTabDragSpring(d) {
+        if (d && d.rafId) {
+          cancelAnimationFrame(d.rafId);
+          d.rafId = 0;
+        }
+      }
+
+      function startTabDragSpring(d) {
+        stopTabDragSpring(d);
+        const tick = () => {
+          if (activeTabDrag !== d) return;
+          if (!d.outsideStrip) {
+            const vx = d.targetX - d.smoothX;
+            d.smoothX += vx * 0.36;
+            d.smoothY += (d.targetY - d.smoothY) * 0.36;
+            const tilt = Math.max(-4.5, Math.min(4.5, vx * 0.22));
+            d.el.style.transform = `translate3d(${d.smoothX.toFixed(2)}px, ${d.smoothY.toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg) scale(1.03)`;
+          }
+          d.rafId = requestAnimationFrame(tick);
+        };
+        d.rafId = requestAnimationFrame(tick);
+      }
+
+      function syncFloatingNativePill(d) {
+        if (!kuroHasTauri) return;
+        if (!d.outsideStrip) {
+          if (d.pillShown) {
+            d.pillShown = false;
+            tauriInvoke('hide_tab_drag_pill');
+          }
+          return;
+        }
+        const mode = d.dockTarget ? 'dock' : (state.tabs.length > 1 ? 'detach' : 'move');
+        d.pillShown = true;
+        tauriInvoke('update_tab_drag_pill', { title: d.title || 'Вкладка Kuro', mode });
+      }
+
+      window.addEventListener('pointermove', (ev) => {
+        if (!activeTabDrag) return;
+        const d = activeTabDrag;
+        d.lastClientX = ev.clientX;
+        d.lastClientY = ev.clientY;
+        const dx = ev.clientX - d.startX;
+        const dy = ev.clientY - d.startY;
+        const strip = document.getElementById('tabsStrip');
+
+        if (!d.dragging) {
+          if (Math.hypot(dx, dy) < 4) return;
+          d.dragging = true;
+          suppressNextTabClick = true;
+          // Activate grabbed tab immediately without replacing live DOM pill
+          if (state.activeTabId !== d.tabId && !state.editingAddress) {
+            const tabObj = state.tabs.find(t => t.id === d.tabId);
+            if (tabObj) {
+              document.querySelectorAll('#tabsStrip .tab-pill.active').forEach(p => p.classList.remove('active'));
+              d.el.classList.add('active');
+              state.activeTabId = tabObj.id;
+              if (tabObj.sleeping && tabObj.url !== 'kuro://newtab') tabObj.loading = true;
+              tabObj.sleeping = false;
+              tauriInvoke('switch_tab', { tabId: tabObj.id });
+              renderViewport();
+              renderStatus();
+            }
+          }
+          if (strip && strip.scrollWidth <= strip.clientWidth + 2) {
+            strip.classList.add('free-drag-overflow');
+          }
+          d.el.classList.add('tab-dragging-inline');
+          try {
+            d.el.setPointerCapture(d.pointerId);
+            d.captured = true;
+          } catch {}
+          startTabDragSpring(d);
+        }
+
+        const stripRect = strip ? strip.getBoundingClientRect() : { top: 0, bottom: 56, left: 0, right: window.innerWidth };
+        const verticalDist = ev.clientY > stripRect.bottom
+          ? (ev.clientY - stripRect.bottom)
+          : (ev.clientY < stripRect.top ? (stripRect.top - ev.clientY) : 0);
+        const horizontalOutside = ev.clientX < -16 || ev.clientX > window.innerWidth + 16;
+        const outside = verticalDist > 28 || horizontalOutside;
+        d.outsideStrip = outside;
+        d.detachMode = outside && state.tabs.length > 1;
+
+        if (outside) {
+          // Free 2D floating native 144Hz glass pill across the ENTIRE screen & all monitors!
+          // Works identically for BOTH multi-tab tear-off AND 1-tab drag-back-into-Kuro!
+          d.el.classList.remove('tab-dragging-inline');
+          d.el.classList.add('tab-dragging');
+          d.el.style.transform = '';
+          syncFloatingNativePill(d);
+
+          const now = Date.now();
+          if (kuroHasTauri && !d.probeInFlight && now - d.lastProbeTs >= 45) {
+            d.lastProbeTs = now;
+            d.probeInFlight = true;
+            tauriInvoke('probe_tab_drop_target').then((target) => {
+              if (activeTabDrag === d && d.outsideStrip) {
+                d.dockTarget = (target && target.window_label) ? target : null;
+                syncFloatingNativePill(d);
+              } else if (kuroHasTauri) {
+                tauriInvoke('clear_tab_dock_previews');
+              }
+            }).finally(() => {
+              d.probeInFlight = false;
+            });
+          }
+          return;
+        }
+
+        // Back inside / near tab strip: hide floating native pill, glide freely in 2D with spring physics!
+        if (d.pillShown) {
+          d.pillShown = false;
+          if (kuroHasTauri) tauriInvoke('hide_tab_drag_pill');
+        }
+        if (d.dockTarget) {
+          d.dockTarget = null;
+          if (kuroHasTauri) tauriInvoke('clear_tab_dock_previews');
+        }
+        d.el.classList.remove('tab-dragging');
+        d.el.classList.add('tab-dragging-inline');
+
+        if (strip) {
+          const prevScroll = strip.scrollLeft;
+          if (ev.clientX < stripRect.left + 26) strip.scrollLeft -= 10;
+          else if (ev.clientX > stripRect.right - 26) strip.scrollLeft += 10;
+          const scrollDelta = strip.scrollLeft - prevScroll;
+          if (scrollDelta !== 0) {
+            d.startX -= scrollDelta;
+            d.smoothX += scrollDelta;
+          }
+        }
+
+        // Free 2D motion: unconstrained X + silky damped vertical float (so tab never feels glued to 1 rail!)
+        d.targetX = ev.clientX - d.startX;
+        const rawDy = ev.clientY - d.startY;
+        d.targetY = Math.max(-14, Math.min(20, rawDy * 0.65));
+
+        const pills = strip
+          ? Array.from(strip.querySelectorAll('.tab-pill')).filter(p => {
+              const tid = Number(p.getAttribute('data-tab-id'));
+              if (!tid) return false;
+              const tObj = state.tabs.find(x => x.id === tid);
+              return Boolean(tObj && Boolean(tObj.pinned) === d.pinned);
+            })
+          : [];
+
+        if (strip && pills.length > 1) {
+          const myDomIdx = pills.indexOf(d.el);
+          if (myDomIdx !== -1) {
+            const draggedVisualCenter = d.el.offsetLeft + d.targetX + d.el.offsetWidth / 2;
+
+            if (myDomIdx + 1 < pills.length) {
+              const rightP = pills[myDomIdx + 1];
+              const rightMid = rightP.offsetLeft + rightP.offsetWidth * 0.52;
+              if (draggedVisualCenter > rightMid) {
+                slideTabLiveFLIP(d, rightP, true, strip);
+                return;
+              }
+            }
+            if (myDomIdx - 1 >= 0) {
+              const leftP = pills[myDomIdx - 1];
+              const leftMid = leftP.offsetLeft + leftP.offsetWidth * 0.48;
+              if (draggedVisualCenter < leftMid) {
+                slideTabLiveFLIP(d, leftP, false, strip);
+                return;
+              }
+            }
+          }
+        }
+      });
+
+      function cancelTabDrag() {
+        if (!activeTabDrag) return;
+        const d = activeTabDrag;
+        activeTabDrag = null;
+        stopTabDragSpring(d);
+        if (d.captured) {
+          try { d.el.releasePointerCapture(d.pointerId); } catch {}
+        }
+        d.el.style.transform = '';
+        clearTabDragVisuals();
+        suppressNextTabClick = false;
+        if (kuroHasTauri) {
+          tauriInvoke('hide_tab_drag_pill');
+          tauriInvoke('clear_tab_dock_previews');
+        }
+        if (d.reordered) {
+          sortTabsPinnedFirst();
+          pruneEmptyTabGroups();
+          renderTabs();
+          scheduleSaveSession();
+        }
+      }
+
+      const finishTabDrag = async () => {
+        if (!activeTabDrag) return;
+        const d = activeTabDrag;
+        activeTabDrag = null;
+        stopTabDragSpring(d);
+        if (d.captured) {
+          try { d.el.releasePointerCapture(d.pointerId); } catch {}
+        }
+        if (kuroHasTauri) {
+          tauriInvoke('hide_tab_drag_pill');
+          tauriInvoke('clear_tab_dock_previews');
+        }
+
+        if (!d.dragging) {
+          clearTabDragVisuals();
+          return;
+        }
+        setTimeout(() => { suppressNextTabClick = false; }, 70);
+
+        if (d.outsideStrip) {
+          // Final instant drop-target probe right at cursor release so re-docking into another Kuro window NEVER misses!
+          let finalDock = d.dockTarget;
+          if (kuroHasTauri) {
+            const fresh = await tauriInvoke('probe_tab_drop_target');
+            if (fresh && fresh.window_label) finalDock = fresh;
+            tauriInvoke('clear_tab_dock_previews');
+          }
+          clearTabDragVisuals();
+          d.el.style.transform = '';
+          if (finalDock && finalDock.window_label) {
+            await attachTabToOtherWindow(d.tabId, finalDock);
+          } else if (state.tabs.length > 1) {
+            // Released outside strip -> open tab cleanly in a new Kuro window right under cursor!
+            await detachTabToNewWindow(d.tabId, false, 210);
+          } else if (kuroHasTauri) {
+            // Released a 1-tab window onto empty desktop -> move that window right to cursor drop position!
+            await tauriInvoke('move_window_to_cursor');
+          }
+          return;
+        }
+
+        // Velvety spring settle back into the tab's resting slot!
+        const el = d.el;
+        el.classList.remove('tab-dragging', 'tab-dragging-inline');
+        el.classList.add('tab-settling');
+        requestAnimationFrame(() => {
+          el.style.transform = 'translate3d(0, 0, 0) rotate(0deg) scale(1)';
+        });
+        setTimeout(() => {
+          document.getElementById('tabsStrip')?.classList.remove('free-drag-overflow');
+          el.classList.remove('tab-settling');
+          el.style.transform = '';
+          if (d.reordered) {
+            sortTabsPinnedFirst();
+            pruneEmptyTabGroups();
+            renderTabs();
+            scheduleSaveSession();
+          }
+        }, 250);
+      };
+      window.addEventListener('pointerup', finishTabDrag);
+      window.addEventListener('pointercancel', cancelTabDrag);
+      window.addEventListener('blur', cancelTabDrag);
+
       document.getElementById('btnCommandPalette').addEventListener('click', (e) => {
         e.stopPropagation();
         toggleCommandPalette();
       });
       document.getElementById('btnReaderMode').addEventListener('click', () => toggleReaderMode());
+      document.getElementById('btnPip').addEventListener('click', () => togglePictureInPicture(null));
       document.getElementById('btnScreenshot').addEventListener('click', () => capturePageScreenshot());
 
       document.getElementById('cmdPaletteOverlay').addEventListener('click', (e) => {
@@ -10233,11 +10951,22 @@
         const wasOpen = state.shieldPopoverOpen;
         closeAllPopovers();
         if (!wasOpen) {
+          if (state.drawerOpen) {
+            state.drawerOpen = false;
+            renderDrawer();
+            renderViewport();
+            renderStatus();
+          }
           state.shieldPopoverOpen = true;
           document.getElementById('shieldPopover').classList.add('open');
           renderAutoSleepChips();
           syncOverlayState();
         }
+      });
+
+      document.getElementById('btnCloseShieldPopover')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeAllPopovers();
       });
 
       document.getElementById('toggleShield').addEventListener('click', () => {
@@ -10274,11 +11003,7 @@
 
       document.getElementById('btnSleepTabs').addEventListener('click', async () => {
         closeAllPopovers();
-        const slept = await tauriInvoke('sleep_inactive_tabs');
-        state.tabs.forEach(t => { if (t.id !== state.activeTabId && t.url !== 'kuro://newtab') t.sleeping = true; });
-        renderTabs();
-        renderStatus();
-        showToast(slept ? `Усыплено вкладок: ${slept}` : 'Нет активных фоновых вкладок');
+        await runRamOptimize();
       });
 
       document.getElementById('ramStatusPill').addEventListener('click', () => runRamOptimize());
@@ -10473,11 +11198,12 @@
         const mod = e.ctrlKey || e.metaKey;
         const k = e.key.toLowerCase();
 
-        if (e.key === 'F5') { e.preventDefault(); runShortcutAction('reload'); return; }
+        if (e.key === 'F5' || e.key === 'BrowserRefresh') { e.preventDefault(); runShortcutAction('reload'); return; }
         if (e.key === 'F12') { e.preventDefault(); runShortcutAction('devtools'); return; }
-        if (e.altKey && !mod && e.key === 'ArrowLeft') { e.preventDefault(); runShortcutAction('back'); return; }
-        if (e.altKey && !mod && e.key === 'ArrowRight') { e.preventDefault(); runShortcutAction('forward'); return; }
+        if (e.key === 'BrowserBack' || (e.altKey && !mod && e.key === 'ArrowLeft')) { e.preventDefault(); runShortcutAction('back'); return; }
+        if (e.key === 'BrowserForward' || (e.altKey && !mod && e.key === 'ArrowRight')) { e.preventDefault(); runShortcutAction('forward'); return; }
         if (e.key === 'Escape') {
+          if (activeTabDrag) { e.preventDefault(); cancelTabDrag(); return; }
           if (state.commandPaletteOpen) { e.preventDefault(); closeCommandPalette(); return; }
           if (state.adminOpen) { e.preventDefault(); closeAdminPanel(); return; }
           if (state.updateOpen && !state.updateInstalling) { e.preventDefault(); setUpdateModalOpen(false); return; }
@@ -10535,6 +11261,106 @@
       /* ---------- Tauri Backend Events ---------- */
 
       if (window.__TAURI__ && window.__TAURI__.event) {
+        window.__TAURI__.event.listen('kuro-dock-preview', (ev) => {
+          const strip = document.getElementById('tabsStrip');
+          if (!strip) return;
+          const active = Boolean(ev.payload && ev.payload.active);
+          strip.classList.toggle('dock-drop-active', active);
+          let caret = document.getElementById('tabDockCaret');
+          if (!caret) {
+            caret = document.createElement('div');
+            caret.id = 'tabDockCaret';
+            caret.className = 'tab-dock-caret';
+            strip.style.position = 'relative';
+            strip.appendChild(caret);
+          }
+          if (!active) {
+            caret.classList.remove('visible');
+            return;
+          }
+          const cx = Number(ev.payload && ev.payload.client_x) || 0;
+          const stripRect = strip.getBoundingClientRect();
+          const pills = Array.from(strip.querySelectorAll('.tab-pill'));
+          let caretX = 4;
+          if (pills.length > 0) {
+            let placed = false;
+            for (const el of pills) {
+              const r = el.getBoundingClientRect();
+              if (cx < r.left + r.width / 2) {
+                caretX = Math.max(2, r.left - stripRect.left + strip.scrollLeft - 2);
+                placed = true;
+                break;
+              }
+            }
+            if (!placed) {
+              const lastR = pills[pills.length - 1].getBoundingClientRect();
+              caretX = Math.max(2, lastR.right - stripRect.left + strip.scrollLeft + 2);
+            }
+          }
+          caret.style.left = `${Math.round(caretX)}px`;
+          caret.classList.add('visible');
+        });
+
+        window.__TAURI__.event.listen('kuro-dock-tab', async (ev) => {
+          const p = ev.payload || {};
+          const strip = document.getElementById('tabsStrip');
+          if (strip) strip.classList.remove('dock-drop-active');
+          document.getElementById('tabDockCaret')?.classList.remove('visible');
+          const rawUrl = (typeof p.url === 'string' && p.url.trim()) ? p.url.trim() : 'kuro://newtab';
+          const isNew = rawUrl === 'kuro://newtab';
+          const isPinned = Boolean(p.pinned);
+          const id = nextTabId++;
+          const newTab = {
+            id,
+            title: (p.title && p.title !== 'New Tab') ? p.title : (isNew ? 'Новая вкладка' : extractHost(rawUrl)),
+            url: rawUrl,
+            favicon: p.favicon || (isNew ? '' : defaultFaviconForUrl(rawUrl)),
+            pinned: isPinned,
+            groupId: '',
+            readerMode: false,
+            sleeping: false,
+            muted: Boolean(p.muted),
+            loading: !isNew,
+            canGoBack: false,
+            canGoForward: false,
+            forwardUrl: ''
+          };
+
+          // Compute exact horizontal insertion slot matching where user dropped the tab!
+          let insertIdx = state.tabs.length;
+          if (strip && typeof p.client_x === 'number') {
+            const pills = Array.from(strip.querySelectorAll('.tab-pill')).filter(el => {
+              const tid = Number(el.getAttribute('data-tab-id'));
+              const tObj = state.tabs.find(x => x.id === tid);
+              return Boolean(tObj && Boolean(tObj.pinned) === isPinned);
+            });
+            for (const el of pills) {
+              const r = el.getBoundingClientRect();
+              if (p.client_x < r.left + r.width / 2) {
+                const tid = Number(el.getAttribute('data-tab-id'));
+                const idx = state.tabs.findIndex(x => x.id === tid);
+                if (idx !== -1) {
+                  insertIdx = idx;
+                  break;
+                }
+              }
+            }
+          }
+
+          state.tabs.splice(insertIdx, 0, newTab);
+          sortTabsPinnedFirst();
+          state.activeTabId = id;
+          state.enteringTabId = id;
+          state.editingAddress = false;
+          closeAllPopovers();
+          closeCommandPalette();
+          renderAll();
+          syncOverlayState();
+          await tauriInvoke('navigate_tab', { tabId: id, rawUrl });
+          if (newTab.muted && !isNew) tauriInvoke('toggle_tab_mute', { tabId: id, muted: true });
+          scheduleSaveSession();
+        });
+
         window.__TAURI__.event.listen('kuro-tab-update', (ev) => {
           const { tab_id, url, title, favicon, loading, can_go_back, can_go_forward } = ev.payload || {};
           const tab = state.tabs.find(t => t.id === tab_id);
@@ -10974,7 +11800,18 @@
             }, 1850);
           }
         } else {
-          tauriInvoke('navigate_tab', { tabId: 1, rawUrl: 'kuro://newtab' });
+          const detached = await tauriInvoke('take_detached_tab_init');
+          if (detached && typeof detached === 'object' && detached.url && detached.url !== 'kuro://newtab') {
+            state.tabs[0].url = detached.url;
+            state.tabs[0].title = detached.title || extractHost(detached.url);
+            state.tabs[0].favicon = detached.favicon || defaultFaviconForUrl(detached.url);
+            state.tabs[0].muted = Boolean(detached.muted);
+            state.tabs[0].loading = true;
+            await tauriInvoke('navigate_tab', { tabId: 1, rawUrl: detached.url });
+            if (detached.muted && detached.url !== 'kuro://newtab') tauriInvoke('toggle_tab_mute', { tabId: 1, muted: true });
+          } else {
+            tauriInvoke('navigate_tab', { tabId: 1, rawUrl: 'kuro://newtab' });
+          }
         }
 
         renderAll();
@@ -11003,8 +11840,21 @@
         clearTimeout(resizeSnowTimer);
         resizeSnowTimer = setTimeout(() => { if (snowConfigCache.active) resizeSnow(); }, 120);
       });
+      // Chrome-identical side mouse buttons (Mouse4 = Back, Mouse5 = Forward) over chrome / New Tab
+      const handleChromeSideMouse = (ev) => {
+        if (!ev || (ev.button !== 3 && ev.button !== 4)) return;
+        ev.preventDefault();
+        if (ev.type === 'mouseup') {
+          runShortcutAction(ev.button === 3 ? 'back' : 'forward');
+        }
+      };
+      window.addEventListener('mousedown', handleChromeSideMouse, true);
+      window.addEventListener('mouseup', handleChromeSideMouse, true);
+      window.addEventListener('auxclick', handleChromeSideMouse, true);
+
       let lastDefaultCheckTs = 0;
       window.addEventListener('focus', async () => {
+        renderWallpaper();
         // Re-check default browser status when returning from Windows Default Apps Settings (throttled)
         if (!state.isDefaultBrowser && !isSecondaryWindow && !isIncognito && Date.now() - lastDefaultCheckTs > 5000) {
           lastDefaultCheckTs = Date.now();

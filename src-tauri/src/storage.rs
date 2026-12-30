@@ -536,7 +536,7 @@ pub fn save_tab_groups(
     {
         let mut stmt = tx
             .prepare(
-                "INSERT INTO tab_groups (id, name, color, collapsed)
+                "INSERT OR REPLACE INTO tab_groups (id, name, color, collapsed)
                  VALUES (?1, ?2, ?3, ?4)",
             )
             .map_err(|e| e.to_string())?;
@@ -1072,6 +1072,7 @@ pub fn panic_wipe_user_data(conn: &mut Connection) -> Result<(), String> {
     tx.execute("DELETE FROM downloads", []).map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM session_tabs", []).map_err(|e| e.to_string())?;
     tx.execute("DELETE FROM tab_groups", []).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM site_zooms", []).map_err(|e| e.to_string())?;
     tx.execute("UPDATE proxy_profiles SET active = 0", []).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())
 }
@@ -1377,9 +1378,59 @@ mod tests {
         assert_eq!(saved, groups);
         assert_eq!(get_tab_groups(&conn), groups);
 
+        // Duplicate IDs replace cleanly without failing the transaction
+        let dup_groups = vec![
+            TabGroup {
+                id: "g-dup".into(),
+                name: "Старая".into(),
+                color: "#111111".into(),
+                collapsed: false,
+            },
+            TabGroup {
+                id: "g-dup".into(),
+                name: "Обновлённая".into(),
+                color: "#FFFFFF".into(),
+                collapsed: true,
+            },
+        ];
+        let deduped = save_tab_groups(&mut conn, &dup_groups).unwrap();
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].name, "Обновлённая");
+        assert!(deduped[0].collapsed);
+
         // Overwrite with empty list
         let empty = save_tab_groups(&mut conn, &[]).unwrap();
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn panic_wipe_clears_site_zooms_tab_groups_and_deactivates_proxies() {
+        let mut conn = mem_db();
+        conn.execute_batch(
+            "CREATE TABLE ai_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, content TEXT NOT NULL, attached_url TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+             CREATE TABLE proxy_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, scheme TEXT NOT NULL, host TEXT NOT NULL DEFAULT '', port INTEGER NOT NULL DEFAULT 0, username TEXT NOT NULL DEFAULT '', password TEXT NOT NULL DEFAULT '', bypass_list TEXT NOT NULL DEFAULT 'localhost;127.0.0.1', active INTEGER NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        add_history(&conn, "https://private.example", "Private");
+        set_site_zoom(&conn, "https://private.example", 1.5).unwrap();
+        save_tab_groups(
+            &mut conn,
+            &[TabGroup {
+                id: "g1".into(),
+                name: "Secret".into(),
+                color: "#E8E8ED".into(),
+                collapsed: false,
+            }],
+        )
+        .unwrap();
+        add_proxy_profile(&conn, "P1", "socks5", "1.2.3.4", 1080, "", "", "").unwrap();
+        set_active_proxy_profile(&mut conn, Some(1)).unwrap();
+
+        panic_wipe_user_data(&mut conn).unwrap();
+        assert!(recent_history(&conn, 10).is_empty());
+        assert!(get_site_zooms(&conn).is_empty());
+        assert!(get_tab_groups(&conn).is_empty());
+        assert!(get_active_proxy_profile(&conn).is_none());
     }
 
     #[test]

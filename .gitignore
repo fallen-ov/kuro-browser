@@ -40,3 +40,7 @@ node_modules/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Kuro Setup installer build artifacts & packed payload
+installer/target/
+installer/payload/

@@ -15,6 +15,34 @@ const POPUP_HEIGHT: f64 = 412.0;
 
 static POPUP_SHOWN_AT_MS: AtomicU64 = AtomicU64::new(0);
 
+fn last_popup_anchor_store() -> &'static Mutex<String> {
+    static STORE: OnceLock<Mutex<String>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new("main".to_string()))
+}
+
+pub fn set_last_popup_anchor_window(win_label: &str) {
+    if let Ok(mut g) = last_popup_anchor_store().lock() {
+        *g = if win_label.trim().is_empty() {
+            "main".to_string()
+        } else {
+            win_label.to_string()
+        };
+    }
+}
+
+pub fn last_popup_anchor_window() -> String {
+    last_popup_anchor_store()
+        .lock()
+        .map(|g| {
+            if g.is_empty() {
+                "main".to_string()
+            } else {
+                g.clone()
+            }
+        })
+        .unwrap_or_else(|_| "main".to_string())
+}
+
 fn now_millis_dl() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -93,6 +121,31 @@ pub fn ensure_downloads_popup(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn compute_downloads_popup_pos(
+    win_x: f64,
+    win_y: f64,
+    win_w: f64,
+    is_max: bool,
+    mon_bounds: Option<(f64, f64, f64, f64)>,
+) -> (f64, f64) {
+    // Right-align cleanly under the top-right Downloads button (accounting for maximized 8px Windows border)
+    let right_inset = if is_max { 26.0 } else { 18.0 };
+    let top_inset = if is_max { 62.0 } else { 56.0 };
+
+    let raw_x = win_x + win_w - POPUP_WIDTH - right_inset;
+    let raw_y = win_y + top_inset;
+
+    if let Some((mx, my, mw, mh)) = mon_bounds {
+        let min_x = mx + 8.0;
+        let max_x = (mx + mw - POPUP_WIDTH - 8.0).max(min_x);
+        let min_y = my + 8.0;
+        let max_y = (my + mh - POPUP_HEIGHT - 8.0).max(min_y);
+        (raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y))
+    } else {
+        (raw_x, raw_y)
+    }
+}
+
 pub fn position_downloads_popup(app: &AppHandle, anchor_window_label: &str) {
     let Some(popup) = app.get_webview_window(DOWNLOADS_POPUP_LABEL) else {
         return;
@@ -117,18 +170,25 @@ pub fn position_downloads_popup(app: &AppHandle, anchor_window_label: &str) {
     let win_y = pos_phys.y as f64 / scale;
     let win_w = size_phys.width as f64 / scale;
 
-    // Right-align cleanly under the top-right Downloads button (accounting for maximized 8px Windows border)
-    let right_inset = if is_max { 26.0 } else { 18.0 };
-    let top_inset = if is_max { 62.0 } else { 56.0 };
+    let mon_bounds = win.current_monitor().ok().flatten().map(|m| {
+        let mp = m.position();
+        let ms = m.size();
+        (
+            mp.x as f64 / scale,
+            mp.y as f64 / scale,
+            ms.width as f64 / scale,
+            ms.height as f64 / scale,
+        )
+    });
 
-    let target_x = (win_x + win_w - POPUP_WIDTH - right_inset).max(8.0);
-    let target_y = (win_y + top_inset).max(8.0);
+    let (target_x, target_y) = compute_downloads_popup_pos(win_x, win_y, win_w, is_max, mon_bounds);
 
     let _ = popup.set_size(LogicalSize::new(POPUP_WIDTH, POPUP_HEIGHT));
     let _ = popup.set_position(LogicalPosition::new(target_x, target_y));
 }
 
 pub fn show_downloads_popup(app: &AppHandle, anchor_window_label: &str, focus: bool) -> Result<(), String> {
+    set_last_popup_anchor_window(anchor_window_label);
     ensure_downloads_popup(app)?;
     position_downloads_popup(app, anchor_window_label);
     if let Some(popup) = app.get_webview_window(DOWNLOADS_POPUP_LABEL) {
@@ -169,6 +229,35 @@ pub fn toggle_downloads_popup(app: &AppHandle, anchor_window_label: &str) -> Res
     Ok(true)
 }
 
+fn is_windows_reserved_stem(stem: &str) -> bool {
+    let upper = stem.trim().to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn sanitize_download_filename(raw: &str) -> String {
     let base = Path::new(raw)
         .file_name()
@@ -185,7 +274,11 @@ fn sanitize_download_filename(raw: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_matches('.');
     if trimmed.is_empty() {
-        "download".to_string()
+        return "download".to_string();
+    }
+    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    if is_windows_reserved_stem(stem) {
+        format!("_{}", trimmed)
     } else {
         trimmed.to_string()
     }
@@ -855,5 +948,63 @@ mod tests {
         assert_eq!(eta2, -1);
 
         clear_download_metrics(id);
+    }
+
+    #[test]
+    fn sanitizes_windows_reserved_and_unsafe_download_filenames() {
+        assert_eq!(sanitize_download_filename("CON"), "_CON");
+        assert_eq!(sanitize_download_filename("con.txt"), "_con.txt");
+        assert_eq!(sanitize_download_filename("NUL.exe"), "_NUL.exe");
+        assert_eq!(sanitize_download_filename("COM1.log"), "_COM1.log");
+        assert_eq!(sanitize_download_filename("LPT9"), "_LPT9");
+        assert_eq!(sanitize_download_filename("report:v1*?.pdf"), "reportv1.pdf");
+        assert_eq!(sanitize_download_filename("../../../evil.msi"), "evil.msi");
+        assert_eq!(sanitize_download_filename("..."), "download");
+        assert_eq!(sanitize_download_filename("Kuro-1.3.2-Setup.msi"), "Kuro-1.3.2-Setup.msi");
+    }
+
+    #[test]
+    fn positions_downloads_popup_on_negative_coord_secondary_monitors() {
+        // Left monitor at x = -1920..0, y = 0..1080, maximized window
+        let (x_left, y_left) = compute_downloads_popup_pos(
+            -1920.0,
+            0.0,
+            1920.0,
+            true,
+            Some((-1920.0, 0.0, 1920.0, 1080.0)),
+        );
+        assert!(x_left < 0.0, "popup must stay on left monitor, got {}", x_left);
+        assert!((x_left - (-394.0)).abs() < 0.5);
+        assert!((y_left - 62.0).abs() < 0.5);
+
+        // Top monitor at x = 0..1920, y = -1080..0
+        let (x_top, y_top) = compute_downloads_popup_pos(
+            100.0,
+            -980.0,
+            1280.0,
+            false,
+            Some((0.0, -1080.0, 1920.0, 1080.0)),
+        );
+        assert!(y_top < 0.0, "popup must stay on upper monitor, got {}", y_top);
+        assert!((x_top - (100.0 + 1280.0 - POPUP_WIDTH - 18.0)).abs() < 0.5);
+        assert!((y_top - (-980.0 + 56.0)).abs() < 0.5);
+
+        // Window dragged partially past right edge clamps inside monitor bounds
+        let (x_clamped, _) = compute_downloads_popup_pos(
+            1800.0,
+            100.0,
+            1280.0,
+            false,
+            Some((0.0, 0.0, 1920.0, 1080.0)),
+        );
+        assert!((x_clamped - (1920.0 - POPUP_WIDTH - 8.0)).abs() < 0.5);
+    }
+
+    #[test]
+    fn tracks_last_popup_anchor_window_cleanly() {
+        set_last_popup_anchor_window("window-2");
+        assert_eq!(last_popup_anchor_window(), "window-2");
+        set_last_popup_anchor_window("");
+        assert_eq!(last_popup_anchor_window(), "main");
     }
 }
