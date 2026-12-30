@@ -3940,6 +3940,7 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
     //  - Tier 4 (Memory Pressure Guard): Trim full Kuro + WebView2 working sets at startup & when >215 MB
     const MAX_WARM_BACKGROUND_TABS: usize = 1;
     const SOFT_SUSPEND_SECS: i64 = 8;
+    const MIN_HIBERNATE_AGE_SECS: i64 = 90;
     const SOFT_TRIM_RAM_MB: f64 = 215.0;
     const HARD_HIBERNATE_RAM_MB: f64 = 265.0;
 
@@ -3987,7 +3988,7 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                             if (age >= SOFT_SUSPEND_SECS || soft_pressure) && !tab.soft_suspended {
                                 to_suspend.push((ws.window_label.clone(), *id, tab.label.clone()));
                             }
-                            if !tab.pinned {
+                            if !tab.pinned && age >= MIN_HIBERNATE_AGE_SECS {
                                 warm_bg_regular.push((tab.last_active_at, *id, tab.label.clone()));
                             }
                         }
@@ -4031,25 +4032,36 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                 }
             }
 
-            // Tier 3: Verify no audio playing before closing hibernated tab WebViews
-            let mut confirmed_close: Vec<(String, String, u32, String)> = Vec::new();
+            // Tier 3: Verify no audio playing & capture live SPA URL before closing hibernated WebViews
+            let mut confirmed_close: Vec<(String, String, u32, String, Option<String>)> = Vec::new();
             for (win_lbl, chrome_lbl, id, lbl) in hibernate_candidates {
                 if let Some(wv) = app.get_webview(&lbl) {
                     if tabs::native_is_playing_audio(&wv).await {
                         continue;
                     }
-                    confirmed_close.push((win_lbl, chrome_lbl, id, lbl));
+                    let live_url = wv.url().ok().map(|u| u.to_string()).filter(|u| {
+                        (u.starts_with("http://") || u.starts_with("https://"))
+                            && hardening::validate_webview_navigation_url(u).is_ok()
+                    });
+                    confirmed_close.push((win_lbl, chrome_lbl, id, lbl, live_url));
                 }
             }
 
             if !confirmed_close.is_empty() {
                 let mut per_chrome: std::collections::HashMap<String, Vec<u32>> =
                     std::collections::HashMap::new();
+                let mut url_updates: Vec<(String, u32, String)> = Vec::new();
                 if let Ok(mut mgr) = app.state::<AppState>().tabs.lock() {
-                    for (win_lbl, chrome_lbl, id, _) in &confirmed_close {
+                    for (win_lbl, chrome_lbl, id, _, live_url) in &confirmed_close {
                         if let Some(ws) = mgr.windows.get_mut(win_lbl) {
                             if ws.active_id != Some(*id) {
                                 if let Some(t) = ws.tabs.get_mut(id) {
+                                    if let Some(ref u) = live_url {
+                                        if &t.url != u {
+                                            t.url = u.clone();
+                                            url_updates.push((chrome_lbl.clone(), *id, u.clone()));
+                                        }
+                                    }
                                     t.sleeping = true;
                                     t.soft_suspended = false;
                                     per_chrome.entry(chrome_lbl.clone()).or_default().push(*id);
@@ -4058,7 +4070,22 @@ fn spawn_auto_hibernation_loop(app: AppHandle) {
                         }
                     }
                 }
-                for (_, _, _, lbl) in &confirmed_close {
+                for (chrome_lbl, id, u) in url_updates {
+                    let _ = app.emit_to(
+                        &chrome_lbl,
+                        "kuro-tab-update",
+                        tabs::TabUpdatePayload {
+                            tab_id: id,
+                            url: Some(u),
+                            title: None,
+                            favicon: None,
+                            loading: None,
+                            can_go_back: None,
+                            can_go_forward: None,
+                        },
+                    );
+                }
+                for (_, _, _, lbl, _) in &confirmed_close {
                     tabs::release_visible_tab_label(lbl);
                     if let Some(wv) = app.get_webview(lbl) {
                         let _ = wv.close();

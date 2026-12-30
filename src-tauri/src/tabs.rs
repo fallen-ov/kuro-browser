@@ -2759,10 +2759,12 @@ fn attach_webview2_hooks(
             let _ = unsafe { core_wv.add_ContainsFullScreenElementChanged(&handler, &mut token) };
         }
 
-        // 2. Native HistoryChanged handler (CanGoBack / CanGoForward)
+        // 2. Native HistoryChanged handler (CanGoBack / CanGoForward + live SPA URL sync for Gemini/Shorts/ChatGPT)
         {
             let hist_app = app_for_hooks.clone();
+            let hist_win = window_label.clone();
             let hist_chrome = chrome_label.clone();
+            let hist_is_incog = window_label.starts_with("incognito-");
             let mut token = 0i64;
             let handler = HistoryChangedEventHandler::create(Box::new(move |sender, _| {
                 if let Some(wv_inner) = sender {
@@ -2770,12 +2772,54 @@ fn attach_webview2_hooks(
                     let mut can_fwd = BOOL(0);
                     let _ = unsafe { wv_inner.CanGoBack(&mut can_back) };
                     let _ = unsafe { wv_inner.CanGoForward(&mut can_fwd) };
+
+                    let mut src_pwstr = PWSTR::null();
+                    let live_url = if unsafe { wv_inner.Source(&mut src_pwstr) }.is_ok() {
+                        webview2_com::take_pwstr(src_pwstr)
+                    } else {
+                        String::new()
+                    };
+
+                    let mut updated_url: Option<String> = None;
+                    let mut should_record_hist = false;
+                    let mut title_for_hist = String::new();
+
+                    if (live_url.starts_with("http://") || live_url.starts_with("https://"))
+                        && hardening::validate_webview_navigation_url(&live_url).is_ok()
+                    {
+                        if let Ok(mut mgr) = hist_app.state::<AppState>().tabs.lock() {
+                            if let Some(ws) = mgr.windows.get_mut(&hist_win) {
+                                if let Some(t) = ws.tabs.get_mut(&tab_id) {
+                                    if t.url != live_url {
+                                        t.url = live_url.clone();
+                                        updated_url = Some(live_url.clone());
+                                        if !hist_is_incog && t.last_history_url != live_url {
+                                            t.last_history_url = live_url.clone();
+                                            title_for_hist = if t.title.is_empty() {
+                                                live_url.clone()
+                                            } else {
+                                                t.title.clone()
+                                            };
+                                            should_record_hist = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if should_record_hist {
+                        if let Ok(conn) = hist_app.state::<AppState>().db.lock() {
+                            storage::add_history(&conn, &live_url, &title_for_hist);
+                        }
+                    }
+
                     let _ = hist_app.emit_to(
                         &hist_chrome,
                         "kuro-tab-update",
                         TabUpdatePayload {
                             tab_id,
-                            url: None,
+                            url: updated_url,
                             title: None,
                             favicon: None,
                             loading: None,
@@ -2978,14 +3022,97 @@ fn attach_webview2_hooks(
                     .unwrap_or("download")
                     .to_string();
 
-                // Disposable Incognito isolation: NEVER insert into kuro.db downloads, NEVER broadcast
-                // kuro-download-update to main browser, NEVER pop up the shared main downloads window!
+                // Disposable Incognito isolation: NEVER insert into kuro.db or broadcast to main,
+                // but still emit live in-memory progress & completion strictly to THIS Incognito chrome!
                 if dl_win.starts_with("incognito-") {
-                    let _ = dl_app.emit_to(
-                        &dl_chrome,
-                        "kuro-incognito-download",
-                        serde_json::json!({ "filename": filename }),
-                    );
+                    static INCOG_DL_SEQ: AtomicU64 = AtomicU64::new(900_000);
+                    let incog_id = INCOG_DL_SEQ.fetch_add(1, Ordering::Relaxed) as i64;
+                    let mut tot = 0i64;
+                    let _ = unsafe { op.TotalBytesToReceive(&mut tot) };
+                    let emit_incog = |app_h: &AppHandle, ch: &str, state_s: &str, recv: i64, total: i64| {
+                        let _ = app_h.emit_to(
+                            ch,
+                            "kuro-incognito-download-update",
+                            serde_json::json!({
+                                "id": incog_id,
+                                "url": "",
+                                "filename": filename,
+                                "save_path": result_path,
+                                "received_bytes": recv.max(0),
+                                "total_bytes": total.max(0),
+                                "state": state_s,
+                                "vt_status": "clean",
+                                "vt_malicious": 0,
+                                "vt_summary": "Инкогнито (без записи в историю)",
+                                "speed_bps": 0,
+                                "eta_secs": 0
+                            }),
+                        );
+                    };
+                    emit_incog(&dl_app, &dl_chrome, "in_progress", 0, tot);
+                    let i_app_b = dl_app.clone();
+                    let i_ch_b = dl_chrome.clone();
+                    let i_fn_b = filename.clone();
+                    let i_rp_b = result_path.clone();
+                    let mut bt = 0i64;
+                    let bh = BytesReceivedChangedEventHandler::create(Box::new(move |s, _| {
+                        if let Some(op_i) = s {
+                            let (mut r, mut t) = (0i64, 0i64);
+                            let _ = unsafe { op_i.BytesReceived(&mut r) };
+                            let _ = unsafe { op_i.TotalBytesToReceive(&mut t) };
+                            let _ = i_app_b.emit_to(&i_ch_b, "kuro-incognito-download-update", serde_json::json!({
+                                "id": incog_id, "url": "", "filename": i_fn_b, "save_path": i_rp_b,
+                                "received_bytes": r.max(0), "total_bytes": t.max(0),
+                                "state": "in_progress", "vt_status": "clean", "vt_malicious": 0,
+                                "vt_summary": "Инкогнито", "speed_bps": 0, "eta_secs": 0
+                            }));
+                        }
+                        Ok(())
+                    }));
+                    let _ = unsafe { op.add_BytesReceivedChanged(&bh, &mut bt) };
+
+                    let i_app_s = dl_app.clone();
+                    let i_ch_s = dl_chrome.clone();
+                    let i_fn_s = filename.clone();
+                    let i_rp_s = result_path.clone();
+                    let mut st_tok = 0i64;
+                    let sh = StateChangedEventHandler::create(Box::new(move |s, _| {
+                        if let Some(op_i) = s {
+                            let mut st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                            if unsafe { op_i.State(&mut st) }.is_ok()
+                                && st != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+                            {
+                                let (mut r, mut t) = (0i64, 0i64);
+                                let _ = unsafe { op_i.BytesReceived(&mut r) };
+                                let _ = unsafe { op_i.TotalBytesToReceive(&mut t) };
+                                let final_sz = t.max(r).max(
+                                    std::fs::metadata(&i_rp_s).map(|m| m.len() as i64).unwrap_or(0),
+                                );
+                                let st_name = if st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+                                    "completed"
+                                } else {
+                                    "cancelled"
+                                };
+                                let _ = i_app_s.emit_to(&i_ch_s, "kuro-incognito-download-update", serde_json::json!({
+                                    "id": incog_id, "url": "", "filename": i_fn_s, "save_path": i_rp_s,
+                                    "received_bytes": final_sz, "total_bytes": final_sz,
+                                    "state": st_name, "vt_status": "clean", "vt_malicious": 0,
+                                    "vt_summary": "Инкогнито (без записи в историю)", "speed_bps": 0, "eta_secs": 0
+                                }));
+                            }
+                        }
+                        Ok(())
+                    }));
+                    let _ = unsafe { op.add_StateChanged(&sh, &mut st_tok) };
+                    let mut cur_st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                    if unsafe { op.State(&mut cur_st) }.is_ok()
+                        && cur_st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
+                    {
+                        let final_sz = tot.max(
+                            std::fs::metadata(&result_path).map(|m| m.len() as i64).unwrap_or(0),
+                        );
+                        emit_incog(&dl_app, &dl_chrome, "completed", final_sz, final_sz);
+                    }
                     return Ok(());
                 }
 
@@ -3074,12 +3201,12 @@ fn attach_webview2_hooks(
                     },
                 );
 
-                // Open the compact Chrome-style floating downloads rectangle right when the icon arrives
+                // Open the compact Chrome-style floating downloads rectangle on the UI main thread!
                 {
                     let pop_app = dl_app.clone();
                     let pop_win = dl_win.clone();
                     tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(380)).await;
                         let is_fs = pop_app
                             .state::<AppState>()
                             .tabs
@@ -3088,7 +3215,11 @@ fn attach_webview2_hooks(
                             .and_then(|m| m.windows.get(&pop_win).map(|w| w.overlay.video_fullscreen))
                             .unwrap_or(false);
                         if !is_fs {
-                            let _ = downloads::show_downloads_popup(&pop_app, &pop_win, false);
+                            let app_ui = pop_app.clone();
+                            let win_ui = pop_win.clone();
+                            let _ = pop_app.run_on_main_thread(move || {
+                                let _ = downloads::show_downloads_popup(&app_ui, &win_ui, false);
+                            });
                         }
                     });
                 }
@@ -3237,6 +3368,38 @@ fn attach_webview2_hooks(
                             Ok(())
                         }));
                     let _ = unsafe { op.add_StateChanged(&s_handler, &mut s_token) };
+
+                    // Catch fast/small/blob downloads that already completed BEFORE add_StateChanged attached!
+                    let mut cur_st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                    if unsafe { op.State(&mut cur_st) }.is_ok()
+                        && cur_st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
+                    {
+                        downloads::unregister_active_download(dl_id);
+                        downloads::clear_download_metrics(dl_id);
+                        downloads::clear_user_cancelled(dl_id);
+                        let final_size = total_bytes
+                            .max(
+                                std::fs::metadata(&result_path)
+                                    .map(|m| m.len() as i64)
+                                    .unwrap_or(0),
+                            );
+                        if let Ok(conn) = dl_app.state::<AppState>().db.lock() {
+                            storage::update_download_progress(
+                                &conn,
+                                dl_id,
+                                final_size,
+                                final_size,
+                                "completed",
+                            );
+                        }
+                        downloads::emit_download_update(&dl_app, dl_id);
+                        downloads::spawn_download_security_scan(
+                            dl_app.clone(),
+                            dl_id,
+                            filename.clone(),
+                            result_path.clone(),
+                        );
+                    }
                 }
 
                 Ok(())

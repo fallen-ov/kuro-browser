@@ -11500,15 +11500,7 @@
         }
         window.__kuroDismissDownloadTopPill = dismissDownloadTopPill;
 
-        window.__TAURI__.event.listen('kuro-incognito-download', (ev) => {
-          if (!isIncognito) return;
-          const name = (ev.payload && ev.payload.filename) || 'файл';
-          showToast(`Инкогнито · «${name}» сохранён без записи в историю`);
-        });
-
-        window.__TAURI__.event.listen('kuro-download-update', (ev) => {
-          if (isIncognito) return;
-          const dl = ev.payload;
+        function handleDownloadUpdateEvent(dl) {
           if (!dl || !dl.id) return;
           const idx = state.downloads.findIndex(x => x.id === dl.id);
           const prev = idx >= 0 ? state.downloads[idx] : null;
@@ -11537,7 +11529,7 @@
               showDownloadTopPillBriefly(dl.id, 2000);
             }
 
-            if (threatJustDetected) {
+            if (threatJustDetected && !isIncognito) {
               tauriInvoke('show_downloads_popup');
             }
           }
@@ -11548,6 +11540,16 @@
               renderDrawer();
             }
           }
+        }
+
+        window.__TAURI__.event.listen('kuro-incognito-download-update', (ev) => {
+          if (!isIncognito) return;
+          handleDownloadUpdateEvent(ev.payload);
+        });
+
+        window.__TAURI__.event.listen('kuro-download-update', (ev) => {
+          if (isIncognito) return;
+          handleDownloadUpdateEvent(ev.payload);
         });
       }
 
