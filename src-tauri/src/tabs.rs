@@ -1460,6 +1460,7 @@ pub struct LayoutSnapshot {
     pub width: f64,
     pub height: f64,
     pub frame_inset: f64,
+    pub incognito_data_dir: Option<std::path::PathBuf>,
     pub tabs: Vec<(u32, String, bool)>,
 }
 
@@ -1476,6 +1477,7 @@ pub struct WindowTabs {
     pub window_label: String,
     pub chrome_label: String,
     pub is_incognito: bool,
+    pub incognito_data_dir: Option<std::path::PathBuf>,
     pub tabs: HashMap<u32, TabMeta>,
     pub active_id: Option<u32>,
     pub overlay: OverlayState,
@@ -1500,6 +1502,7 @@ impl WindowTabs {
             window_label,
             chrome_label,
             is_incognito,
+            incognito_data_dir: None,
             tabs: HashMap::new(),
             active_id: None,
             overlay: OverlayState::default(),
@@ -1522,12 +1525,206 @@ impl WindowTabs {
             width: self.last_width,
             height: self.last_height,
             frame_inset: self.frame_inset,
+            incognito_data_dir: self.incognito_data_dir.clone(),
             tabs: self
                 .tabs
                 .values()
                 .map(|t| (t.id, t.label.clone(), t.url == "kuro://newtab"))
                 .collect(),
         }
+    }
+}
+
+/// Creates a dedicated one-time disposable temp directory for an Incognito window so its
+/// WebView2 profile/cache/cookies are completely isolated from the main browser and wiped on close.
+pub fn make_ephemeral_incognito_dir(win_label: &str) -> std::path::PathBuf {
+    let safe_lbl: String = win_label
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let dir = std::env::temp_dir().join(format!(
+        "kuro-incog-{}-{}-{}",
+        std::process::id(),
+        if safe_lbl.is_empty() { "session" } else { &safe_lbl },
+        now_millis()
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Schedules background removal of a disposable Incognito WebView2 directory with retries once
+/// WebView2 processes release file locks after the Incognito window closes.
+pub fn purge_ephemeral_incognito_dir_async(dir: std::path::PathBuf) {
+    let name_ok = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|n| n.starts_with("kuro-incog-"));
+    if !name_ok {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        for delay_ms in [350u64, 900, 1800, 3500] {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            if !dir.exists() {
+                break;
+            }
+            if std::fs::remove_dir_all(&dir).is_ok() {
+                break;
+            }
+        }
+    });
+}
+
+/// Removes any leftover disposable `%TEMP%\kuro-incog-*` folders from prior crashed sessions.
+pub fn sweep_stale_incognito_dirs() {
+    let my_prefix = format!("kuro-incog-{}-", std::process::id());
+    if let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                    if name.starts_with("kuro-incog-") && !name.starts_with(&my_prefix) {
+                        let _ = std::fs::remove_dir_all(&p);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Assigns a unique Windows AppUserModelID AND `System.AppUserModel.PreventPinning = true`
+/// directly on an Incognito window's HWND via `SHGetPropertyStoreForWindow` so Windows NEVER
+/// groups Incognito under the main Kuro taskbar icon and prevents pinning disposable sessions.
+pub fn isolate_incognito_taskbar_window(win: &tauri::Window, win_label: &str) {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::null_mut;
+
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        struct Guid {
+            d1: u32,
+            d2: u16,
+            d3: u16,
+            d4: [u8; 8],
+        }
+
+        #[repr(C)]
+        #[derive(Copy, Clone)]
+        struct PropertyKey {
+            fmtid: Guid,
+            pid: u32,
+        }
+
+        #[repr(C)]
+        struct PropVariant {
+            vt: u16,
+            r1: u16,
+            r2: u16,
+            r3: u16,
+            val: usize,
+            pad: usize,
+        }
+
+        #[repr(C)]
+        struct IPropertyStoreVtbl {
+            query_interface: usize,
+            add_ref: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+            release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+            get_count: usize,
+            get_at: usize,
+            get_value: usize,
+            set_value: unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                *const PropertyKey,
+                *const PropVariant,
+            ) -> i32,
+            commit: unsafe extern "system" fn(*mut core::ffi::c_void) -> i32,
+        }
+
+        #[repr(C)]
+        struct IPropertyStoreRaw {
+            vtbl: *const IPropertyStoreVtbl,
+        }
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHGetPropertyStoreForWindow(
+                hwnd: isize,
+                riid: *const Guid,
+                ppv: *mut *mut core::ffi::c_void,
+            ) -> i32;
+        }
+
+        // IID_IPropertyStore = {886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}
+        const IID_IPROPERTY_STORE: Guid = Guid {
+            d1: 0x886d_8eeb,
+            d2: 0x8cf2,
+            d3: 0x4446,
+            d4: [0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99],
+        };
+        // FMTID_AppUserModel = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}
+        const FMTID_AUMID: Guid = Guid {
+            d1: 0x9f4c_2855,
+            d2: 0x9f79,
+            d3: 0x4b39,
+            d4: [0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3],
+        };
+        const PKEY_AUMID: PropertyKey = PropertyKey {
+            fmtid: FMTID_AUMID,
+            pid: 5,
+        };
+        const PKEY_PREVENT_PINNING: PropertyKey = PropertyKey {
+            fmtid: FMTID_AUMID,
+            pid: 9,
+        };
+        const VT_BOOL: u16 = 11;
+        const VT_LPWSTR: u16 = 31;
+
+        let Ok(hwnd) = win.hwnd() else {
+            return;
+        };
+        let mut store_ptr: *mut core::ffi::c_void = null_mut();
+        let hr = unsafe {
+            SHGetPropertyStoreForWindow(hwnd.0 as isize, &IID_IPROPERTY_STORE, &mut store_ptr)
+        };
+        if hr < 0 || store_ptr.is_null() {
+            return;
+        }
+        let aumid_str = format!("ov.fallen.kuro.incognito.{}.{}", std::process::id(), win_label);
+        let wide: Vec<u16> = OsStr::new(&aumid_str)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let pv_aumid = PropVariant {
+            vt: VT_LPWSTR,
+            r1: 0,
+            r2: 0,
+            r3: 0,
+            val: wide.as_ptr() as usize,
+            pad: 0,
+        };
+        let pv_no_pin = PropVariant {
+            vt: VT_BOOL,
+            r1: 0,
+            r2: 0,
+            r3: 0,
+            val: 0xFFFFusize, // VARIANT_TRUE (-1i16)
+            pad: 0,
+        };
+        unsafe {
+            let store = &*(store_ptr as *const IPropertyStoreRaw);
+            let _ = ((*store.vtbl).set_value)(store_ptr, &PKEY_AUMID, &pv_aumid);
+            let _ = ((*store.vtbl).set_value)(store_ptr, &PKEY_PREVENT_PINNING, &pv_no_pin);
+            let _ = ((*store.vtbl).commit)(store_ptr);
+            let _ = ((*store.vtbl).release)(store_ptr);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (win, win_label);
     }
 }
 
@@ -2048,13 +2245,15 @@ pub fn open_or_navigate_site(
         .on_navigation(move |nav_url| {
             let url_s = nav_url.to_string();
             if let Err(reason) = hardening::validate_webview_navigation_url(&url_s) {
-                if let Ok(conn) = nav_app.state::<AppState>().db.lock() {
-                    storage::log_security_event(
-                        &conn,
-                        "critical",
-                        "exploit",
-                        &format!("Заблокирован переход: {} ({})", url_s, reason),
-                    );
+                if !is_incognito {
+                    if let Ok(conn) = nav_app.state::<AppState>().db.lock() {
+                        storage::log_security_event(
+                            &conn,
+                            "critical",
+                            "exploit",
+                            &format!("Заблокирован переход: {} ({})", url_s, reason),
+                        );
+                    }
                 }
                 return false;
             }
@@ -2159,7 +2358,7 @@ pub fn open_or_navigate_site(
                 }
             }
 
-            if domain_changed_for_zoom {
+            if domain_changed_for_zoom && !is_incognito {
                 let saved_zoom = load_app
                     .state::<AppState>()
                     .db
@@ -2203,13 +2402,15 @@ pub fn open_or_navigate_site(
         })
         .on_new_window(move |url, _features| {
             if let Err(reason) = hardening::validate_webview_navigation_url(url.as_str()) {
-                if let Ok(conn) = new_win_app.state::<AppState>().db.lock() {
-                    storage::log_security_event(
-                        &conn,
-                        "critical",
-                        "exploit",
-                        &format!("Заблокировано всплывающее окно: {} ({})", url, reason),
-                    );
+                if !is_incognito {
+                    if let Ok(conn) = new_win_app.state::<AppState>().db.lock() {
+                        storage::log_security_event(
+                            &conn,
+                            "critical",
+                            "exploit",
+                            &format!("Заблокировано всплывающее окно: {} ({})", url, reason),
+                        );
+                    }
                 }
                 return NewWindowResponse::Deny;
             }
@@ -2254,7 +2455,22 @@ pub fn open_or_navigate_site(
         builder = builder.initialization_script(YOUTUBE_COSMETIC_SCRIPT);
     }
 
-    if let Some(ref prof) = active_proxy {
+    if is_incognito {
+        if let Some(ref incog_dir) = snap.incognito_data_dir {
+            let _ = std::fs::create_dir_all(incog_dir);
+            if let Some(ref prof) = active_proxy {
+                if let Ok(p_url) = proxy::build_webview_proxy_url(prof) {
+                    let p_dir = incog_dir.join(format!("proxy-{}", prof.id));
+                    let _ = std::fs::create_dir_all(&p_dir);
+                    builder = builder.proxy_url(p_url).data_directory(p_dir);
+                } else {
+                    builder = builder.data_directory(incog_dir.clone());
+                }
+            } else {
+                builder = builder.data_directory(incog_dir.clone());
+            }
+        }
+    } else if let Some(ref prof) = active_proxy {
         if let Ok(p_url) = proxy::build_webview_proxy_url(prof) {
             let p_dir = proxy::proxy_profile_data_dir(&app_data_dir, prof.id);
             let _ = std::fs::create_dir_all(&p_dir);
@@ -2622,6 +2838,7 @@ fn attach_webview2_hooks(
             };
             let ab_app = app_for_hooks.clone();
             let ab_env = environment.clone();
+            let ab_win_is_incog = window_label.starts_with("incognito-");
             let last_emit_ms = Arc::new(AtomicU64::new(0));
             let mut token = 0i64;
 
@@ -2697,17 +2914,19 @@ fn attach_webview2_hooks(
                         let _ = unsafe { args.SetResponse(&resp) };
                     }
 
-                    let now = now_millis();
-                    let prev = last_emit_ms.load(Ordering::Relaxed);
-                    if now.saturating_sub(prev) >= 350 {
-                        last_emit_ms.store(now, Ordering::Relaxed);
-                        let total = ab_app.state::<AppState>().adblock.blocked_total();
-                        let _ = ab_app.emit(
-                            "kuro-adblock-count",
-                            AdblockCountPayload {
-                                blocked_total: total,
-                            },
-                        );
+                    if !ab_win_is_incog {
+                        let now = now_millis();
+                        let prev = last_emit_ms.load(Ordering::Relaxed);
+                        if now.saturating_sub(prev) >= 350 {
+                            last_emit_ms.store(now, Ordering::Relaxed);
+                            let total = ab_app.state::<AppState>().adblock.blocked_total();
+                            let _ = ab_app.emit(
+                                "kuro-adblock-count",
+                                AdblockCountPayload {
+                                    blocked_total: total,
+                                },
+                            );
+                        }
                     }
                 }
 
@@ -2758,6 +2977,17 @@ fn attach_webview2_hooks(
                     .filter(|s| !s.is_empty())
                     .unwrap_or("download")
                     .to_string();
+
+                // Disposable Incognito isolation: NEVER insert into kuro.db downloads, NEVER broadcast
+                // kuro-download-update to main browser, NEVER pop up the shared main downloads window!
+                if dl_win.starts_with("incognito-") {
+                    let _ = dl_app.emit_to(
+                        &dl_chrome,
+                        "kuro-incognito-download",
+                        serde_json::json!({ "filename": filename }),
+                    );
+                    return Ok(());
+                }
 
                 let mut total_bytes = 0i64;
                 let _ = unsafe { op.TotalBytesToReceive(&mut total_bytes) };
@@ -3231,6 +3461,15 @@ mod tests {
         ));
         assert!(!is_blank_or_blob_popup_url(&Url::parse("https://example.com").unwrap()));
         assert!(!is_blank_or_blob_popup_url(&Url::parse("blob:file:///C:/x").unwrap()));
+
+        // Ephemeral disposable incognito directory creates isolated kuro-incog-* temp path
+        let d = make_ephemeral_incognito_dir("incognito-test");
+        assert!(d.exists());
+        assert!(d
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.starts_with("kuro-incog-")));
+        let _ = std::fs::remove_dir_all(&d);
         assert!(is_likely_download_url(
             &Url::parse("https://github.com/org/repo/releases/download/v1.0/app.exe").unwrap()
         ));

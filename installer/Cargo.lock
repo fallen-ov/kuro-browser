@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "kuro-setup"
-version = "1.4.0"
+version = "2.0.0"
 dependencies = [
  "flate2",
  "serde",

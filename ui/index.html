@@ -3977,7 +3977,7 @@
         addingUrlWallpaper: false,
         appearance: defaultAppearance(),
         enteringTabId: null,
-        appVersion: '1.4.0',
+        appVersion: '2.0.0',
         updateSource: DEFAULT_GITHUB_UPDATE_REPO,
         updateInfo: null,
         updateOpen: false,
@@ -4547,7 +4547,7 @@
       }
 
       function persistSetting(key, value) {
-        if (isIncognito && key !== 'vt_api_key' && !key.startsWith('ai_')) return;
+        if (isIncognito) return;
         tauriInvoke('set_setting', { key, value: String(value) });
       }
 
@@ -11422,6 +11422,7 @@
         });
 
         window.__TAURI__.event.listen('kuro-adblock-count', (ev) => {
+          if (isIncognito) return;
           const total = ev.payload && ev.payload.blocked_total;
           if (typeof total === 'number' && total !== state.adblockBlocked) {
             state.adblockBlocked = total;
@@ -11499,7 +11500,14 @@
         }
         window.__kuroDismissDownloadTopPill = dismissDownloadTopPill;
 
+        window.__TAURI__.event.listen('kuro-incognito-download', (ev) => {
+          if (!isIncognito) return;
+          const name = (ev.payload && ev.payload.filename) || 'файл';
+          showToast(`Инкогнито · «${name}» сохранён без записи в историю`);
+        });
+
         window.__TAURI__.event.listen('kuro-download-update', (ev) => {
+          if (isIncognito) return;
           const dl = ev.payload;
           if (!dl || !dl.id) return;
           const idx = state.downloads.findIndex(x => x.id === dl.id);

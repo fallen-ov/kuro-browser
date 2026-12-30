@@ -2161,9 +2161,9 @@ mod tests {
 
     #[test]
     fn build_uninstall_registry_values_formats_fields_cleanly() {
-        let v = build_uninstall_registry_values(r"C:\Users\Test\AppData\Local\Programs\Kuro\", "1.4.0", 23_653_376);
+        let v = build_uninstall_registry_values(r"C:\Users\Test\AppData\Local\Programs\Kuro\", "2.0.0", 23_653_376);
         assert_eq!(v.display_name, "Kuro Browser");
-        assert_eq!(v.display_version, "1.4.0");
+        assert_eq!(v.display_version, "2.0.0");
         assert_eq!(v.publisher, "Kuro Browser");
         assert_eq!(
             v.install_location,
@@ -2187,7 +2187,7 @@ mod tests {
 
     #[test]
     fn registry_map_smoke_test_uses_btree_keys_deterministically() {
-        let v = build_uninstall_registry_values(r"D:\Kuro", "1.4.0", 1024);
+        let v = build_uninstall_registry_values(r"D:\Kuro", "2.0.0", 1024);
         let mut map = BTreeMap::new();
         map.insert("DisplayName", v.display_name.as_str());
         map.insert("DisplayVersion", v.display_version.as_str());

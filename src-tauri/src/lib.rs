@@ -145,7 +145,7 @@ async fn navigate_tab(
     let label = tab_webview_label(&win_label, tab_id);
     let now = now_unix_secs();
 
-    let saved_domain_zoom = if url != "kuro://newtab" {
+    let saved_domain_zoom = if url != "kuro://newtab" && !is_incognito_window(&win_label) {
         state
             .db
             .lock()
@@ -1129,7 +1129,7 @@ async fn detach_tab_to_new_window(
     let caller_win = caller_window_label(&webview);
     let incognito = is_incognito_window(&caller_win);
 
-    let (win_label, chrome_label) = {
+    let (win_label, chrome_label, incog_dir) = {
         let mut mgr = state.tabs.lock().map_err(|_| "lock error")?;
         let (wl, w, h) = if incognito {
             let id = mgr.next_incognito_id;
@@ -1142,6 +1142,13 @@ async fn detach_tab_to_new_window(
         };
         let cl = chrome_webview_label(&wl);
         let mut wt = WindowTabs::new(wl.clone(), cl.clone(), incognito, w, h);
+        let incog_dir = if incognito {
+            let d = tabs::make_ephemeral_incognito_dir(&wl);
+            wt.incognito_data_dir = Some(d.clone());
+            Some(d)
+        } else {
+            None
+        };
         if should_follow {
             wt.armed_dock_tab = Some(tabs::ArmedDockTab {
                 url: safe_url.clone(),
@@ -1152,7 +1159,7 @@ async fn detach_tab_to_new_window(
             });
         }
         mgr.windows.insert(wl.clone(), wt);
-        (wl, cl)
+        (wl, cl, incog_dir)
     };
 
     if let Ok(mut pending) = state.pending_detached_tabs.lock() {
@@ -1229,11 +1236,17 @@ async fn detach_tab_to_new_window(
     } else {
         "index.html?window=secondary"
     };
-    let chrome = WebviewBuilder::new(&chrome_label, WebviewUrl::App(entry_url.into()))
+    let mut chrome = WebviewBuilder::new(&chrome_label, WebviewUrl::App(entry_url.into()))
         .background_color(Color(5, 5, 7, 255))
         .additional_browser_args(tabs::KURO_WEBVIEW2_ARGS)
         .disable_drag_drop_handler()
         .incognito(incognito);
+    if let Some(ref d) = incog_dir {
+        chrome = chrome.data_directory(d.clone());
+    }
+    if incognito {
+        tabs::isolate_incognito_taskbar_window(&win, &win_label);
+    }
 
     let chrome_wv = match win.add_child(
         chrome,
@@ -1369,7 +1382,10 @@ async fn focus_chrome(webview: Webview) -> Result<(), String> {
 /* ---------- Phase 4: Built-in AI Chat with Live Tab Context ---------- */
 
 #[tauri::command]
-fn get_ai_messages(state: State<AppState>) -> Vec<storage::AiMessage> {
+fn get_ai_messages(webview: Webview, state: State<AppState>) -> Vec<storage::AiMessage> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return vec![];
+    }
     state
         .db
         .lock()
@@ -1436,7 +1452,10 @@ async fn send_ai_message(
         .map(|c| c.url.clone())
         .unwrap_or_default();
 
-    let history = {
+    let is_incog = is_incognito_window(&caller_window_label(&webview));
+    let history = if is_incog {
+        vec![]
+    } else {
         let conn = state.db.lock().map_err(|_| "db lock error")?;
         storage::list_ai_messages(&conn, 20)
     };
@@ -1447,6 +1466,26 @@ async fn send_ai_message(
         .send_chat(&ai_cfg, &history, &trimmed, page_ctx.as_ref())
         .await?;
 
+    if is_incog {
+        let ts = now_unix_secs();
+        return Ok(vec![
+            storage::AiMessage {
+                id: ts * 2,
+                role: "user".into(),
+                content: trimmed,
+                attached_url,
+                created_at: ts,
+            },
+            storage::AiMessage {
+                id: ts * 2 + 1,
+                role: "assistant".into(),
+                content: reply,
+                attached_url: String::new(),
+                created_at: ts,
+            },
+        ]);
+    }
+
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::add_ai_message(&conn, "user", &trimmed, &attached_url)?;
     storage::add_ai_message(&conn, "assistant", &reply, "")?;
@@ -1454,7 +1493,10 @@ async fn send_ai_message(
 }
 
 #[tauri::command]
-fn clear_ai_chat(state: State<AppState>) -> Result<Vec<storage::AiMessage>, String> {
+fn clear_ai_chat(webview: Webview, state: State<AppState>) -> Result<Vec<storage::AiMessage>, String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Ok(vec![]);
+    }
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::clear_ai_messages(&conn)?;
     Ok(vec![])
@@ -1984,7 +2026,10 @@ fn toggle_adblock_whitelist(
 /* ---------- Download Manager ---------- */
 
 #[tauri::command]
-fn get_downloads(state: State<AppState>) -> Vec<storage::DownloadItem> {
+fn get_downloads(webview: Webview, state: State<AppState>) -> Vec<storage::DownloadItem> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return vec![];
+    }
     let mut items = state
         .db
         .lock()
@@ -2198,7 +2243,10 @@ async fn tab_zoom(
 }
 
 #[tauri::command]
-fn get_site_zooms(state: State<AppState>) -> HashMap<String, f64> {
+fn get_site_zooms(webview: Webview, state: State<AppState>) -> HashMap<String, f64> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return HashMap::new();
+    }
     state
         .db
         .lock()
@@ -2221,13 +2269,10 @@ async fn set_site_zoom(
         return Err("Некорректное значение масштаба".into());
     }
     let clamped = (zoom.clamp(0.5, 2.5) * 100.0).round() / 100.0;
+    let is_incog = is_incognito_window(&win_label);
 
-    let updated = if is_incognito_window(&win_label) {
-        state
-            .db
-            .lock()
-            .map(|conn| storage::get_site_zooms(&conn))
-            .unwrap_or_default()
+    let updated = if is_incog {
+        HashMap::new()
     } else {
         let conn = state.db.lock().map_err(|_| "db lock error")?;
         storage::set_site_zoom(&conn, &clean_domain, clamped)?
@@ -2237,6 +2282,12 @@ async fn set_site_zoom(
         let mut mgr = state.tabs.lock().map_err(|_| "lock error")?;
         let mut labels = Vec::new();
         for ws in mgr.windows.values_mut() {
+            if ws.is_incognito != is_incog {
+                continue;
+            }
+            if is_incog && ws.window_label != win_label {
+                continue;
+            }
             for tab in ws.tabs.values_mut() {
                 if storage::extract_domain_from_url(&tab.url).as_deref()
                     == Some(clean_domain.as_str())
@@ -2472,13 +2523,19 @@ fn get_history(webview: Webview, state: State<AppState>) -> Vec<storage::History
 }
 
 #[tauri::command]
-fn clear_history(state: State<AppState>) -> Result<(), String> {
+fn clear_history(webview: Webview, state: State<AppState>) -> Result<(), String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Ok(());
+    }
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::clear_history(&conn)
 }
 
 #[tauri::command]
-fn get_bookmarks(state: State<AppState>) -> Vec<storage::BookmarkItem> {
+fn get_bookmarks(webview: Webview, state: State<AppState>) -> Vec<storage::BookmarkItem> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return vec![];
+    }
     state
         .db
         .lock()
@@ -2488,11 +2545,15 @@ fn get_bookmarks(state: State<AppState>) -> Vec<storage::BookmarkItem> {
 
 #[tauri::command]
 fn add_bookmark(
+    webview: Webview,
     state: State<AppState>,
     url: String,
     title: String,
     favicon: String,
 ) -> Result<Vec<storage::BookmarkItem>, String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Err("Одноразовый режим Инкогнито не сохраняет закладки".into());
+    }
     hardening::validate_navigation_url(&url)?;
     hardening::validate_text_bounds(&title, 512, "Заголовок закладки")?;
     let conn = state.db.lock().map_err(|_| "db lock error")?;
@@ -2502,16 +2563,23 @@ fn add_bookmark(
 
 #[tauri::command]
 fn remove_bookmark(
+    webview: Webview,
     state: State<AppState>,
     url: String,
 ) -> Result<Vec<storage::BookmarkItem>, String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Ok(vec![]);
+    }
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::remove_bookmark(&conn, &url)?;
     Ok(storage::list_bookmarks(&conn))
 }
 
 #[tauri::command]
-fn get_notes(state: State<AppState>) -> Vec<storage::NoteItem> {
+fn get_notes(webview: Webview, state: State<AppState>) -> Vec<storage::NoteItem> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return vec![];
+    }
     state
         .db
         .lock()
@@ -2520,7 +2588,14 @@ fn get_notes(state: State<AppState>) -> Vec<storage::NoteItem> {
 }
 
 #[tauri::command]
-fn add_note(state: State<AppState>, text: String) -> Result<Vec<storage::NoteItem>, String> {
+fn add_note(
+    webview: Webview,
+    state: State<AppState>,
+    text: String,
+) -> Result<Vec<storage::NoteItem>, String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Err("Одноразовый режим Инкогнито не сохраняет заметки".into());
+    }
     hardening::validate_text_bounds(&text, 16_384, "Заметка")?;
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::add_note(&conn, &text)?;
@@ -2528,7 +2603,14 @@ fn add_note(state: State<AppState>, text: String) -> Result<Vec<storage::NoteIte
 }
 
 #[tauri::command]
-fn delete_note(state: State<AppState>, id: i64) -> Result<Vec<storage::NoteItem>, String> {
+fn delete_note(
+    webview: Webview,
+    state: State<AppState>,
+    id: i64,
+) -> Result<Vec<storage::NoteItem>, String> {
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Ok(vec![]);
+    }
     let conn = state.db.lock().map_err(|_| "db lock error")?;
     storage::delete_note(&conn, id)?;
     Ok(storage::list_notes(&conn))
@@ -2558,6 +2640,9 @@ fn set_setting(
     value: String,
 ) -> Result<(), String> {
     ensure_chrome_caller(&webview)?;
+    if is_incognito_window(&caller_window_label(&webview)) {
+        return Ok(());
+    }
     hardening::validate_text_bounds(&key, 128, "Ключ настройки")?;
     hardening::validate_text_bounds(&value, 65_536, "Значение настройки")?;
     if key == "auto_sleep_minutes" {
@@ -3359,15 +3444,19 @@ fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_la
             if let Ok(mut pending) = handle.state::<AppState>().pending_detached_tabs.lock() {
                 pending.remove(&win_label);
             }
-            let (tab_labels, fallback_win_label): (Vec<String>, Option<String>) = handle
+            let (tab_labels, removed_incog_dir, fallback_win_label): (
+                Vec<String>,
+                Option<std::path::PathBuf>,
+                Option<String>,
+            ) = handle
                 .state::<AppState>()
                 .tabs
                 .lock()
                 .ok()
                 .map(|mut mgr| {
-                    let labels = mgr
-                        .windows
-                        .remove(&win_label)
+                    let removed = mgr.windows.remove(&win_label);
+                    let incog_dir = removed.as_ref().and_then(|ws| ws.incognito_data_dir.clone());
+                    let labels = removed
                         .map(|ws| ws.tabs.values().map(|t| t.label.clone()).collect())
                         .unwrap_or_default();
                     let next_win = if mgr.windows.contains_key("main") {
@@ -3375,7 +3464,7 @@ fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_la
                     } else {
                         mgr.windows.keys().next().cloned()
                     };
-                    (labels, next_win)
+                    (labels, incog_dir, next_win)
                 })
                 .unwrap_or_default();
             for lbl in tab_labels {
@@ -3383,6 +3472,9 @@ fn attach_window_resize_and_cleanup(app: &AppHandle, win: &tauri::Window, win_la
                 if let Some(wv) = handle.get_webview(&lbl) {
                     let _ = wv.close();
                 }
+            }
+            if let Some(dir) = removed_incog_dir {
+                tabs::purge_ephemeral_incognito_dir_async(dir);
             }
             // Re-register Win32 Raw Input mouse target on a remaining live window so closing
             // a secondary/incognito window never leaves Mouse4/Mouse5 aimed at a destroyed HWND.
@@ -3773,21 +3865,21 @@ async fn open_new_window(
 
 #[tauri::command]
 async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let (win_label, chrome_label) = {
+    let (win_label, chrome_label, incog_dir) = {
         let mut mgr = state.tabs.lock().map_err(|_| "lock error")?;
         let id = mgr.next_incognito_id;
         mgr.next_incognito_id += 1;
         let wl = format!("incognito-{}", id);
         let cl = chrome_webview_label(&wl);
-        mgr.windows.insert(
-            wl.clone(),
-            WindowTabs::new(wl.clone(), cl.clone(), true, 1220.0, 760.0),
-        );
-        (wl, cl)
+        let dir = tabs::make_ephemeral_incognito_dir(&wl);
+        let mut wt = WindowTabs::new(wl.clone(), cl.clone(), true, 1220.0, 760.0);
+        wt.incognito_data_dir = Some(dir.clone());
+        mgr.windows.insert(wl.clone(), wt);
+        (wl, cl, dir)
     };
 
     let win = match WindowBuilder::new(&app, &win_label)
-        .title("Kuro · Инкогнито")
+        .title("Kuro · Инкогнито (Одноразовый)")
         .inner_size(1220.0, 760.0)
         .min_inner_size(900.0, 600.0)
         .theme(Some(Theme::Dark))
@@ -3800,9 +3892,13 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
             if let Ok(mut mgr) = state.tabs.lock() {
                 mgr.windows.remove(&win_label);
             }
+            tabs::purge_ephemeral_incognito_dir_async(incog_dir);
             return Err(e.to_string());
         }
     };
+
+    // Isolate Incognito into its own non-pinnable Windows Taskbar group (never stacks onto main Kuro!)
+    tabs::isolate_incognito_taskbar_window(&win, &win_label);
 
     let chrome = WebviewBuilder::new(
         &chrome_label,
@@ -3811,7 +3907,8 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
     .background_color(Color(5, 5, 7, 255))
     .additional_browser_args(tabs::KURO_WEBVIEW2_ARGS)
     .disable_drag_drop_handler()
-    .incognito(true);
+    .incognito(true)
+    .data_directory(incog_dir.clone());
 
     let chrome_wv = match win.add_child(
         chrome,
@@ -3824,6 +3921,7 @@ async fn open_incognito_window(app: AppHandle, state: State<'_, AppState>) -> Re
             if let Ok(mut mgr) = state.tabs.lock() {
                 mgr.windows.remove(&win_label);
             }
+            tabs::purge_ephemeral_incognito_dir_async(incog_dir);
             return Err(e.to_string());
         }
     };
@@ -4111,6 +4209,8 @@ pub fn run() {
             if play_intro {
                 let _ = spawn_intro_splash(app.handle(), intro_style, launch_mon);
             }
+            // Sweep any leftover disposable Incognito temp folders from prior sessions
+            tabs::sweep_stale_incognito_dirs();
             // Note: downloads-popup is now created LAZILY on first download/click to save ~60MB startup RAM!
             spawn_auto_hibernation_loop(app.handle().clone());
             spawn_auto_update_loop(app.handle().clone());
