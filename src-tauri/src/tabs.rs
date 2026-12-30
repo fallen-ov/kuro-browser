@@ -1687,19 +1687,14 @@ pub fn apply_layout_snapshot(app: &AppHandle, snap: &LayoutSnapshot, width: f64,
         return;
     }
 
-    let active_is_site = snap
-        .tabs
-        .iter()
-        .any(|(id, _, is_newtab)| Some(*id) == snap.active_id && !*is_newtab);
-
     if let Some(chrome) = app.get_webview(&snap.chrome_label) {
         let _ = chrome.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = chrome.set_size(LogicalSize::new(width.max(120.0), height.max(120.0)));
         let _ = chrome.show();
-        // When viewing a website with chrome overlays closed, drop chrome WebView to Low memory target
-        let chrome_can_be_low =
-            active_is_site && !snap.overlay.drawer_open && !snap.overlay.popover_open;
-        native_set_memory_low(&chrome, chrome_can_be_low);
+        // Always keep the visible chrome top-bar WebView at NORMAL priority so tab dragging,
+        // FLIP animations, hover feedback, and controls stay locked at 120-144 FPS even while
+        // viewing a website (chrome only drops to LOW when the entire window is minimized).
+        native_set_memory_low(&chrome, false);
     }
 
     let (pos_x, pos_y, content_w, content_h) =

@@ -3380,10 +3380,10 @@
     .tab-pill.tab-settling {
       position: relative;
       z-index: 42;
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, background 0.22s ease !important;
+      transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.2, 1), box-shadow 0.16s ease, background 0.16s ease !important;
     }
     .tab-pill.tab-flip-shift {
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
+      transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.2, 1) !important;
       will-change: transform;
     }
     .tabs-strip.dock-drop-active {
@@ -10466,12 +10466,13 @@
           strip.insertBefore(d.el, targetPill);
         }
 
-        // 3. Compensate drag origin & spring position by exact layout slot displacement so grabbed tab stays glued smoothly
+        // 3. Compensate drag origin by exact layout slot displacement so grabbed tab stays 1:1 glued to cursor
         const afterSlotLeft = d.el.offsetLeft;
         const slotDelta = afterSlotLeft - beforeSlotLeft;
         d.startX += slotDelta;
-        d.smoothX -= slotDelta;
-        d.targetX = d.lastClientX - d.startX;
+        const curDx = d.lastClientX - d.startX;
+        const curDy = d.lastClientY - d.startY;
+        d.el.style.transform = `translate3d(${curDx}px, ${curDy}px, 0)`;
 
         // 4. Smoothly glide every shifted sibling from its exact visual X -> new resting layout X (interruptible FLIP!)
         const moved = [];
@@ -10496,7 +10497,7 @@
             p._flipTimer = setTimeout(() => {
               p.classList.remove('tab-flip-shift');
               p.style.transform = '';
-            }, 270);
+            }, 190);
           });
         }
         d.reordered = true;
@@ -10629,58 +10630,34 @@
             startY: ev.clientY,
             lastClientX: ev.clientX,
             lastClientY: ev.clientY,
-            targetX: 0,
-            targetY: 0,
-            smoothX: 0,
-            smoothY: 0,
-            rafId: 0,
             dragging: false,
             outsideStrip: false,
             detachMode: false,
             dockTarget: null,
             lastProbeTs: 0,
             probeInFlight: false,
-            pillShown: false,
+            pillMode: '',
             reordered: false
           };
         });
       }
 
-      function stopTabDragSpring(d) {
-        if (d && d.rafId) {
-          cancelAnimationFrame(d.rafId);
-          d.rafId = 0;
-        }
-      }
-
-      function startTabDragSpring(d) {
-        stopTabDragSpring(d);
-        const tick = () => {
-          if (activeTabDrag !== d) return;
-          if (!d.outsideStrip) {
-            const vx = d.targetX - d.smoothX;
-            d.smoothX += vx * 0.36;
-            d.smoothY += (d.targetY - d.smoothY) * 0.36;
-            const tilt = Math.max(-4.5, Math.min(4.5, vx * 0.22));
-            d.el.style.transform = `translate3d(${d.smoothX.toFixed(2)}px, ${d.smoothY.toFixed(2)}px, 0) rotate(${tilt.toFixed(2)}deg) scale(1.03)`;
-          }
-          d.rafId = requestAnimationFrame(tick);
-        };
-        d.rafId = requestAnimationFrame(tick);
-      }
-
+      // Sends IPC ONLY when the floating native pill shows, hides, or changes mode ('detach'|'dock'|'move').
+      // Actual 144Hz cursor tracking runs natively inside Win32 drag_pill.rs WM_TIMER (7ms) with ZERO IPC!
       function syncFloatingNativePill(d) {
         if (!kuroHasTauri) return;
         if (!d.outsideStrip) {
-          if (d.pillShown) {
-            d.pillShown = false;
+          if (d.pillMode) {
+            d.pillMode = '';
             tauriInvoke('hide_tab_drag_pill');
           }
           return;
         }
         const mode = d.dockTarget ? 'dock' : (state.tabs.length > 1 ? 'detach' : 'move');
-        d.pillShown = true;
-        tauriInvoke('update_tab_drag_pill', { title: d.title || 'Вкладка Kuro', mode });
+        if (d.pillMode !== mode) {
+          d.pillMode = mode;
+          tauriInvoke('update_tab_drag_pill', { title: d.title || 'Вкладка Kuro', mode });
+        }
       }
 
       window.addEventListener('pointermove', (ev) => {
@@ -10696,20 +10673,6 @@
           if (Math.hypot(dx, dy) < 4) return;
           d.dragging = true;
           suppressNextTabClick = true;
-          // Activate grabbed tab immediately without replacing live DOM pill
-          if (state.activeTabId !== d.tabId && !state.editingAddress) {
-            const tabObj = state.tabs.find(t => t.id === d.tabId);
-            if (tabObj) {
-              document.querySelectorAll('#tabsStrip .tab-pill.active').forEach(p => p.classList.remove('active'));
-              d.el.classList.add('active');
-              state.activeTabId = tabObj.id;
-              if (tabObj.sleeping && tabObj.url !== 'kuro://newtab') tabObj.loading = true;
-              tabObj.sleeping = false;
-              tauriInvoke('switch_tab', { tabId: tabObj.id });
-              renderViewport();
-              renderStatus();
-            }
-          }
           if (strip && strip.scrollWidth <= strip.clientWidth + 2) {
             strip.classList.add('free-drag-overflow');
           }
@@ -10718,7 +10681,6 @@
             d.el.setPointerCapture(d.pointerId);
             d.captured = true;
           } catch {}
-          startTabDragSpring(d);
         }
 
         const stripRect = strip ? strip.getBoundingClientRect() : { top: 0, bottom: 56, left: 0, right: window.innerWidth };
@@ -10726,20 +10688,19 @@
           ? (ev.clientY - stripRect.bottom)
           : (ev.clientY < stripRect.top ? (stripRect.top - ev.clientY) : 0);
         const horizontalOutside = ev.clientX < -16 || ev.clientX > window.innerWidth + 16;
-        const outside = verticalDist > 28 || horizontalOutside;
+        const outside = verticalDist > 22 || horizontalOutside;
         d.outsideStrip = outside;
         d.detachMode = outside && state.tabs.length > 1;
 
         if (outside) {
-          // Free 2D floating native 144Hz glass pill across the ENTIRE screen & all monitors!
-          // Works identically for BOTH multi-tab tear-off AND 1-tab drag-back-into-Kuro!
+          // Hand off to 144Hz zero-IPC native Win32 floating glass pill across entire screen & monitors!
           d.el.classList.remove('tab-dragging-inline');
           d.el.classList.add('tab-dragging');
           d.el.style.transform = '';
           syncFloatingNativePill(d);
 
           const now = Date.now();
-          if (kuroHasTauri && !d.probeInFlight && now - d.lastProbeTs >= 45) {
+          if (kuroHasTauri && !d.probeInFlight && now - d.lastProbeTs >= 85) {
             d.lastProbeTs = now;
             d.probeInFlight = true;
             tauriInvoke('probe_tab_drop_target').then((target) => {
@@ -10756,9 +10717,9 @@
           return;
         }
 
-        // Back inside / near tab strip: hide floating native pill, glide freely in 2D with spring physics!
-        if (d.pillShown) {
-          d.pillShown = false;
+        // Inside / near tab strip: instant 1:1 zero-lag 2D cursor tracking (NO lerp honey/glue!)
+        if (d.pillMode) {
+          d.pillMode = '';
           if (kuroHasTauri) tauriInvoke('hide_tab_drag_pill');
         }
         if (d.dockTarget) {
@@ -10773,16 +10734,12 @@
           if (ev.clientX < stripRect.left + 26) strip.scrollLeft -= 10;
           else if (ev.clientX > stripRect.right - 26) strip.scrollLeft += 10;
           const scrollDelta = strip.scrollLeft - prevScroll;
-          if (scrollDelta !== 0) {
-            d.startX -= scrollDelta;
-            d.smoothX += scrollDelta;
-          }
+          if (scrollDelta !== 0) d.startX -= scrollDelta;
         }
 
-        // Free 2D motion: unconstrained X + silky damped vertical float (so tab never feels glued to 1 rail!)
-        d.targetX = ev.clientX - d.startX;
-        const rawDy = ev.clientY - d.startY;
-        d.targetY = Math.max(-14, Math.min(20, rawDy * 0.65));
+        const curDx = ev.clientX - d.startX;
+        const curDy = ev.clientY - d.startY;
+        d.el.style.transform = `translate3d(${curDx}px, ${curDy}px, 0)`;
 
         const pills = strip
           ? Array.from(strip.querySelectorAll('.tab-pill')).filter(p => {
@@ -10796,7 +10753,7 @@
         if (strip && pills.length > 1) {
           const myDomIdx = pills.indexOf(d.el);
           if (myDomIdx !== -1) {
-            const draggedVisualCenter = d.el.offsetLeft + d.targetX + d.el.offsetWidth / 2;
+            const draggedVisualCenter = d.el.offsetLeft + curDx + d.el.offsetWidth / 2;
 
             if (myDomIdx + 1 < pills.length) {
               const rightP = pills[myDomIdx + 1];
@@ -10822,7 +10779,6 @@
         if (!activeTabDrag) return;
         const d = activeTabDrag;
         activeTabDrag = null;
-        stopTabDragSpring(d);
         if (d.captured) {
           try { d.el.releasePointerCapture(d.pointerId); } catch {}
         }
@@ -10845,7 +10801,6 @@
         if (!activeTabDrag) return;
         const d = activeTabDrag;
         activeTabDrag = null;
-        stopTabDragSpring(d);
         if (d.captured) {
           try { d.el.releasePointerCapture(d.pointerId); } catch {}
         }
@@ -10861,7 +10816,6 @@
         setTimeout(() => { suppressNextTabClick = false; }, 70);
 
         if (d.outsideStrip) {
-          // Final instant drop-target probe right at cursor release so re-docking into another Kuro window NEVER misses!
           let finalDock = d.dockTarget;
           if (kuroHasTauri) {
             const fresh = await tauriInvoke('probe_tab_drop_target');
@@ -10873,21 +10827,19 @@
           if (finalDock && finalDock.window_label) {
             await attachTabToOtherWindow(d.tabId, finalDock);
           } else if (state.tabs.length > 1) {
-            // Released outside strip -> open tab cleanly in a new Kuro window right under cursor!
             await detachTabToNewWindow(d.tabId, false, 210);
           } else if (kuroHasTauri) {
-            // Released a 1-tab window onto empty desktop -> move that window right to cursor drop position!
             await tauriInvoke('move_window_to_cursor');
           }
           return;
         }
 
-        // Velvety spring settle back into the tab's resting slot!
+        // Crisp 160ms settle back into resting slot!
         const el = d.el;
         el.classList.remove('tab-dragging', 'tab-dragging-inline');
         el.classList.add('tab-settling');
         requestAnimationFrame(() => {
-          el.style.transform = 'translate3d(0, 0, 0) rotate(0deg) scale(1)';
+          el.style.transform = 'translate3d(0, 0, 0)';
         });
         setTimeout(() => {
           document.getElementById('tabsStrip')?.classList.remove('free-drag-overflow');
@@ -10899,7 +10851,7 @@
             renderTabs();
             scheduleSaveSession();
           }
-        }, 250);
+        }, 170);
       };
       window.addEventListener('pointerup', finishTabDrag);
       window.addEventListener('pointercancel', cancelTabDrag);

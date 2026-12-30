@@ -27,6 +27,10 @@ mod win_impl {
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_SHOWWINDOW: u32 = 0x0040;
+    const WM_TIMER: u32 = 0x0113;
+    const DRAG_TIMER_ID: usize = 1;
+    const DRAG_TIMER_MS: u32 = 7; // ~144Hz zero-IPC native cursor tracking
+    const VK_LBUTTON: i32 = 0x01;
 
     const ULW_ALPHA: u32 = 0x0000_0002;
     const AC_SRC_OVER: u8 = 0x00;
@@ -146,6 +150,9 @@ mod win_impl {
             u_flags: u32,
         ) -> i32;
         fn GetCursorPos(lp_point: *mut Point) -> i32;
+        fn GetAsyncKeyState(vkey: i32) -> i16;
+        fn SetTimer(hwnd: isize, n_id_event: usize, u_elapse: u32, lp_timer_func: isize) -> usize;
+        fn KillTimer(hwnd: isize, u_id_event: usize) -> i32;
         fn GetDC(hwnd: isize) -> isize;
         fn ReleaseDC(hwnd: isize, hdc: isize) -> i32;
         fn UpdateLayeredWindow(
@@ -208,6 +215,32 @@ mod win_impl {
         wparam: usize,
         lparam: isize,
     ) -> isize {
+        if msg == WM_TIMER && wparam == DRAG_TIMER_ID {
+            // Auto-hide fail-safe if mouse button was already released outside WebView
+            if (GetAsyncKeyState(VK_LBUTTON) as u16 & 0x8000) == 0 {
+                KillTimer(hwnd, DRAG_TIMER_ID);
+                ShowWindow(hwnd, SW_HIDE);
+                PILL.with(|cell| {
+                    if let Ok(mut st) = cell.try_borrow_mut() {
+                        st.visible = false;
+                    }
+                });
+                return 0;
+            }
+            let mut pt = Point { x: 0, y: 0 };
+            if GetCursorPos(&mut pt) != 0 {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    pt.x - 36,
+                    pt.y - PILL_H / 2,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            return 0;
+        }
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
 
@@ -502,18 +535,9 @@ mod win_impl {
             if !st.visible || st.last_key != key {
                 st.last_key = key;
                 st.visible = true;
-                unsafe { paint_layered_pill(hwnd, title, mode, pt) };
-            } else {
                 unsafe {
-                    SetWindowPos(
-                        hwnd,
-                        HWND_TOPMOST,
-                        pt.x - 36,
-                        pt.y - PILL_H / 2,
-                        0,
-                        0,
-                        SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    );
+                    paint_layered_pill(hwnd, title, mode, pt);
+                    SetTimer(hwnd, DRAG_TIMER_ID, DRAG_TIMER_MS, 0);
                 }
             }
         });
@@ -525,6 +549,7 @@ mod win_impl {
             if st.hwnd != 0 && st.visible {
                 st.visible = false;
                 unsafe {
+                    KillTimer(st.hwnd, DRAG_TIMER_ID);
                     ShowWindow(st.hwnd, SW_HIDE);
                 }
             }
