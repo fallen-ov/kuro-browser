@@ -1613,7 +1613,7 @@
           </svg>
         </span>
         <span class="brand-label">KURO SETUP</span>
-        <span class="version-pill" id="versionBadge">v2.0.0</span>
+        <span class="version-pill" id="versionBadge">v2.1.0</span>
         <span class="mode-pill" id="modePill"></span>
       </div>
 
@@ -1874,7 +1874,7 @@
         <div class="view" id="viewComplete">
           <div class="complete-badges">
             <span class="status-chip emerald" id="completeShaBadge">SHA-256 ✓</span>
-            <span class="status-chip silver" id="completeVersionBadge">v2.0.0</span>
+            <span class="status-chip silver" id="completeVersionBadge">v2.1.0</span>
           </div>
 
           <div class="view-head">
@@ -1897,7 +1897,7 @@
             <div class="summary-row">
               <span class="summary-k">Версия и среда</span>
               <div class="summary-v">
-                <span id="completeEnvText">Kuro 2.0.0 • WebView2 готов</span>
+                <span id="completeEnvText">Kuro 2.1.0 • WebView2 готов</span>
               </div>
             </div>
             <div class="summary-row" id="completeShortcutsRow">
@@ -2154,7 +2154,7 @@
         autoLaunchTimer: null,
         autoLaunchSeconds: 3,
         info: {
-          version: '2.0.0',
+          version: '2.1.0',
           mode: 'install',
           defaultInstallDir: 'C:\\Users\\User\\AppData\\Local\\Kuro',
           existingInstallDir: null,
@@ -2189,7 +2189,7 @@
         switch (cmd) {
           case 'get_installer_info':
             return Promise.resolve({
-              version: '2.0.0',
+              version: '2.1.0',
               mode: previewMode,
               defaultInstallDir: 'C:\\Users\\User\\AppData\\Local\\Kuro',
               existingInstallDir: previewMode === 'uninstall' ? 'C:\\Users\\User\\AppData\\Local\\Kuro' : null,
@@ -2251,7 +2251,7 @@
                   resolve({
                     installDir: opts.installDir || state.installDir,
                     exePath: (opts.installDir || state.installDir) + '\\Kuro.exe',
-                    version: state.info.version || '2.0.0',
+                    version: state.info.version || '2.1.0',
                     isUpdate: Boolean(state.isUpdate),
                     shortcutsCreated: shortcuts,
                     sha256Verified: true
@@ -2262,7 +2262,7 @@
                 resolve({
                   installDir: opts.installDir || state.installDir,
                   exePath: (opts.installDir || state.installDir) + '\\Kuro.exe',
-                  version: state.info.version || '2.0.0',
+                  version: state.info.version || '2.1.0',
                   isUpdate: Boolean(state.isUpdate),
                   shortcutsCreated: ['Рабочий стол', 'Меню Пуск'],
                   sha256Verified: true
@@ -3399,7 +3399,7 @@
       }
 
       function updateWelcomeHeading() {
-        const ver = state.info.version || '2.0.0';
+        const ver = state.info.version || '2.1.0';
         setText(el.versionBadge, 'v' + ver);
         setText(el.completeVersionBadge, 'v' + ver);
 
@@ -3457,7 +3457,7 @@
 
       function renderInstallComplete(result) {
         state.installResult = result || {};
-        const ver = state.installResult.version || state.info.version || '2.0.0';
+        const ver = state.installResult.version || state.info.version || '2.1.0';
         const dir = state.installResult.installDir || state.installDir;
         const isUpd = Boolean(state.installResult.isUpdate || state.isUpdate);
         const verified = state.installResult.sha256Verified !== false;

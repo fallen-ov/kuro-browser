@@ -30,7 +30,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const INSTALLER = path.join(ROOT, 'installer');
-const EXPECTED_VERSION = '2.0.0';
+const EXPECTED_VERSION = '2.1.0';
 const UI_REL = 'installer/ui/index.html';
 const MAIN_RS_REL = 'installer/src/main.rs';
 
